@@ -59,8 +59,13 @@ button:not(:disabled) {
 	}
 }
 
-input[type='range'] {
+input[type='range'],
+input[type='checkbox'] {
 	accent-color: #fafafa;
+}
+
+.trim-range:focus {
+	outline: none;
 }
 
 .trim-range::-webkit-slider-thumb {
@@ -75,6 +80,11 @@ input[type='range'] {
 	cursor: ew-resize;
 }
 
+.trim-range:focus-visible::-webkit-slider-thumb {
+	outline: 1px solid #fafafa;
+	outline-offset: 2px;
+}
+
 .trim-range::-moz-range-thumb {
 	pointer-events: auto;
 	width: 6px;
@@ -85,10 +95,76 @@ input[type='range'] {
 	cursor: ew-resize;
 }
 
+.trim-range:focus-visible::-moz-range-thumb {
+	outline: 1px solid #fafafa;
+	outline-offset: 2px;
+}
+
+.mono-popover {
+	transform-origin: var(--bits-select-content-transform-origin, top left);
+	animation: popoverIn 140ms var(--ease-out);
+}
+
+.panel-enter {
+	animation: panelEnter 240ms var(--ease-out);
+}
+
+.viewer-enter {
+	animation: viewerEnter 260ms var(--ease-out);
+}
+
+@keyframes popoverIn {
+	from {
+		opacity: 0;
+		transform: scale(0.97) translateY(-2px);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1) translateY(0);
+	}
+}
+
+@keyframes panelEnter {
+	from {
+		opacity: 0;
+		transform: scale(0.985) translateY(8px);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1) translateY(0);
+	}
+}
+
+@keyframes viewerEnter {
+	from {
+		opacity: 0;
+		transform: scale(0.97) translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1) translateY(0);
+	}
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 240ms;
+	animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.btn:active,
 	.btn-ghost:active,
 	.btn-primary:active {
 		scale: none;
+	}
+	.mono-popover,
+	.panel-enter,
+	.viewer-enter {
+		animation: none;
+	}
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation: none;
 	}
 }

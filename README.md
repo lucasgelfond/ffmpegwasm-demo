@@ -2,8 +2,15 @@
 
 Minimal, monochrome, 100% local media converter powered by `ffmpeg.wasm` 0.13, live at **https://ffmpegwasm.lucasgelfond.online**.
 
+## Features
+- **Single adaptive panel:** no tabs — controls adapt to uploaded media type (video, audio, image) and chosen output format, with **Codec** last, inline **CRF | MB** quality toggle (plus image quality `%`), **est. output size**, **editable output filename**, and hover-to-inspect **`Copy cmd`**.
+- **Scale presets + custom scalars:** Resolution and FPS lead with percentage scales (`original`, `75%`, `50%`, `25%` computed from `ffprobe`), common presets, and `Custom…` inline inputs.
+- **Full-page dropzone → media viewer:** animates into `<video>`, `<audio>`, or `<img>` preview using View Transitions + GPU-only `transform`/`opacity` (respects `prefers-reduced-motion`). Includes a dual-handle **`time | frame`** trim bar that seeks the player live.
+- **OPFS persistence & visual queue:** inputs and completed job outputs auto-save in OPFS with live thumbnails in both **Jobs** (click to blow up output in the viewer) and **Storage** (load as input, delete, `evict all`).
+- **Agent / WebMCP API:** registers 9 tools via WebMCP (`navigator.modelContext.registerTool`) when supported and exposes `window.__ffmpegwasm` (`getState`, `listFiles`, `loadFile`, `deleteFile`, `clearStorage`, `probe`, `convert`, `exec`, `cancelJob`, `previewJob`).
+
 ## Stack
-- **SvelteKit (Svelte 5)** + **bits-ui** (shadcn-svelte primitives) + **Tailwind v4**
+- **SvelteKit (Svelte 5)** + **bits-ui** (shadcn-svelte `Select` primitives) + **Tailwind v4**
 - **IBM Plex Mono**, pure black-and-white palette
 - **Cloudflare Workers static assets** (`wrangler.toml`) with COOP/COEP headers (`static/_headers`) so `@ffmpeg/core-mt` works
 
