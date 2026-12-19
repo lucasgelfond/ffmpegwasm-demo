@@ -45,6 +45,20 @@ function safeName(name: string): string {
 	return name.replace(/[\\/]/g, '_').trim() || 'file';
 }
 
+export function uniqueFileName(name: string, existing: Iterable<string>): string {
+	const clean = safeName(name);
+	const taken = new Set(existing);
+	if (!taken.has(clean)) return clean;
+	const dot = clean.lastIndexOf('.');
+	const stem = dot > 0 ? clean.slice(0, dot) : clean;
+	const ext = dot > 0 ? clean.slice(dot) : '';
+	// Strip an existing " (n)" suffix so we increment cleanly: foo (2) -> foo (3)
+	const base = stem.replace(/ \(\d+\)$/, '');
+	let n = 2;
+	while (taken.has(`${base} (${n})${ext}`)) n++;
+	return `${base} (${n})${ext}`;
+}
+
 export async function saveToOpfs(
 	name: string,
 	data: Blob | Uint8Array | File,

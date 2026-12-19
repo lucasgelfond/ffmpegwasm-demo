@@ -45,6 +45,7 @@
 		listOpfs,
 		readFromOpfs,
 		saveToOpfs,
+		uniqueFileName,
 		type StorageStats
 	} from '$lib/opfs';
 	import { installAgentAPI, type AgentJobSummary } from '$lib/agent';
@@ -286,9 +287,12 @@
 		}
 	});
 
-	const defaultOutStem = $derived(
-		file ? `${file.name.replace(/\.[^.]+$/, '') || 'out'}_out` : 'out'
-	);
+	const defaultOutStem = $derived.by(() => {
+		if (!file) return 'out';
+		const rawStem = `${file.name.replace(/\.[^.]+$/, '') || 'out'}_out`;
+		const unique = uniqueFileName(`${rawStem}.${opts.format}`, storage.files.map((f) => f.name));
+		return unique.replace(/\.[^.]+$/, '');
+	});
 	const effectiveOutStem = $derived((customOutStem ?? defaultOutStem).trim() || defaultOutStem);
 	const outName = $derived(`${effectiveOutStem}.${opts.format}`);
 	const estimatedBytes = $derived(
@@ -892,7 +896,9 @@
 		const baseArgs = outputOverride
 			? [...generatedArgs.slice(0, -1), outputOverride]
 			: generatedArgs;
-		const targetOut = baseArgs.at(-1) || outName;
+		const desiredOut = baseArgs.at(-1) || outName;
+		const targetOut = uniqueFileName(desiredOut, storage.files.map((f) => f.name));
+		const execArgs = targetOut === desiredOut ? baseArgs : [...baseArgs.slice(0, -1), targetOut];
 		const controller = new AbortController();
 		const id = nextJobId++;
 		const job: Job = {
@@ -911,7 +917,7 @@
 			const inst = await ensureCore();
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			await inst.writeFile(file.name, bytes);
-			const ret = await inst.exec(baseArgs, -1, { signal: controller.signal });
+			const ret = await inst.exec(execArgs, -1, { signal: controller.signal });
 			if (ret !== 0) throw new Error(`ffmpeg exited with code ${ret}`);
 			const out = await inst.readFile(targetOut);
 			const blob = new Blob([out as Uint8Array<ArrayBuffer>], { type: mimeForFile(targetOut) });
@@ -940,7 +946,7 @@
 				outputName: targetOut,
 				size: blob.size,
 				elapsedSec,
-				args: baseArgs
+				args: execArgs
 			};
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
@@ -996,7 +1002,7 @@
 		</div>
 		<div class="flex items-center gap-2.5">
 			<span class="pill min-w-[10.5rem] justify-center tabular-nums">
-				v0.13{#if memLabel} · {memLabel}{/if}
+				{memLabel ? `v0.13 · ${memLabel}` : 'v0.13'}
 			</span>
 			<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
