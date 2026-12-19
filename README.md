@@ -27,14 +27,13 @@ Downloads the public-domain Prelinger Archives clip (`lstrike`), rotates 10°, c
 
 ## Formal Verification & Property Tests
 Verified with [`tla-ts`](https://github.com/aidenybai/tla-ts) (`0.0.22`, pure TypeScript TLC — no Java required):
-- **[specs/FFmpegWorker.tla](specs/FFmpegWorker.tla)** (`FFmpegWorker.cfg`): models `ffmpeg.wasm`'s TypeScript client/worker RPC queue (`load`, `exec`, `AbortSignal`, `terminate`/crash). `tla-ts` verified **547 states / 156 distinct states** (`depth 11`, 0 errors) for `TypeOK`, `MutualExclusion`, `NoDoubleSettle`, `PostTerminateClean`, and temporal liveness `EventualSettlement`.
 - **[specs/DemoState.tla](specs/DemoState.tla)** (`DemoState.cfg`): models the `ffmpegwasm-demo` UI, format compatibility, filter/copy exclusion, job concurrency, and OPFS state machine. `tla-ts` verified **3,469 states / 310 distinct states** (`depth 8`, 0 errors) for `FormatMatchesInput`, `NoCopyWithFilter`, `AtMostOneActiveJob`, and `ValidModal`.
 - **[scripts/property-tests.mjs](scripts/property-tests.mjs)**: runs 2,000 randomized property trials + 500 `uniqueFileName` collision checks + 500 `formatTime`/`parseTime` round-trips directly against `src/lib/ffmpeg.ts` and `src/lib/opfs.ts`.
+- *(The `FFmpegWorker.tla` worker-protocol spec moved to `ffmpegwasm/ffmpeg.wasm` PR `#1017` where `classes.ts` and `worker.ts` live.)*
 
 ```bash
 node scripts/property-tests.mjs
-npx -p tla-ts tla specs/FFmpegWorker.tla
-npx -p tla-ts tla specs/DemoState.tla
+npx -p tla-ts@0.0.22 tla specs/DemoState.tla
 ```
 
 ## Development
