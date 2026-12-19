@@ -113,6 +113,38 @@ input[type='checkbox'] {
 	animation: viewerEnter 260ms var(--ease-out);
 }
 
+.modal-overlay {
+	animation: overlayIn 180ms var(--ease-out);
+}
+
+.modal-content {
+	animation: popoverIn 200ms var(--ease-out);
+}
+
+.toast-enter {
+	animation: toastIn 180ms var(--ease-out);
+}
+
+@keyframes toastIn {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes overlayIn {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
 @keyframes popoverIn {
 	from {
 		opacity: 0;
@@ -160,7 +192,10 @@ input[type='checkbox'] {
 	}
 	.mono-popover,
 	.panel-enter,
-	.viewer-enter {
+	.viewer-enter,
+	.modal-overlay,
+	.modal-content,
+	.toast-enter {
 		animation: none;
 	}
 	::view-transition-old(root),

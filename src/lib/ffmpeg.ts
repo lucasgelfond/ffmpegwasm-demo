@@ -16,6 +16,13 @@ export interface MediaInfo {
 	fps?: number;
 }
 
+export interface CropRect {
+	x: number; // 0..1 normalized
+	y: number; // 0..1 normalized
+	w: number; // 0..1 normalized
+	h: number; // 0..1 normalized
+}
+
 export interface ConvertOptions {
 	format: string;
 	qualityMode: QualityMode;
@@ -28,6 +35,8 @@ export interface ConvertOptions {
 	videoCodec: string;
 	trimStart: number;
 	trimEnd: number;
+	crop: CropRect | null;
+	rotate: 0 | 90 | 180 | 270;
 	gifWidth: number;
 	gifFps: number;
 	gifPalette: boolean;
@@ -49,6 +58,35 @@ export const VIDEO_OUTPUT_FORMATS = new Set<string>(VIDEO_FORMATS);
 export const AUDIO_ONLY_FORMATS = new Set<string>(AUDIO_FORMATS);
 export const IMAGE_FORMATS = new Set<string>(IMAGE_FORMATS_LIST);
 export const LOSSLESS_AUDIO_FORMATS = new Set<string>(['wav', 'flac']);
+
+export const SUPPORTED_INPUT_EXTS = new Set<string>([
+	'mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'ogv', 'flv', 'wmv', 'mpg', 'mpeg', '3gp',
+	'mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a', 'aac', 'wma',
+	'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff'
+]);
+
+export const ACCEPT_MEDIA = [
+	'video/*',
+	'audio/*',
+	'image/png',
+	'image/jpeg',
+	'image/webp',
+	'image/gif',
+	'image/bmp',
+	'image/avif',
+	'image/tiff',
+	...Array.from(SUPPORTED_INPUT_EXTS, (e) => `.${e}`)
+].join(',');
+
+export function isSupportedMediaFile(file: File): boolean {
+	const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+	if (SUPPORTED_INPUT_EXTS.has(ext)) return true;
+	if (file.type.startsWith('video/') || file.type.startsWith('audio/')) return true;
+	if (['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/tiff'].includes(file.type)) {
+		return true;
+	}
+	return false;
+}
 
 export interface AudioOption {
 	value: string;
@@ -319,6 +357,31 @@ export function resolveFps(fps: string, media: MediaInfo | null): number | null 
 	return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+export function resolveCropFilter(crop: CropRect | null, media: MediaInfo | null): string | null {
+	if (!crop || !media?.width || !media?.height) return null;
+	const full = crop.x <= 0.005 && crop.y <= 0.005 && crop.w >= 0.99 && crop.h >= 0.99;
+	if (full) return null;
+	const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+	const x = even(Math.max(0, Math.min(0.98, crop.x)) * media.width);
+	const y = even(Math.max(0, Math.min(0.98, crop.y)) * media.height);
+	const w = even(Math.min(media.width - x, Math.max(2, crop.w * media.width)));
+	const h = even(Math.min(media.height - y, Math.max(2, crop.h * media.height)));
+	return `crop=${w}:${h}:${x}:${y}`;
+}
+
+export function resolveRotateFilter(rotate: 0 | 90 | 180 | 270): string | null {
+	if (rotate === 90) return 'transpose=1';
+	if (rotate === 180) return 'transpose=2,transpose=2';
+	if (rotate === 270) return 'transpose=2';
+	return null;
+}
+
+export function defaultFormatForInput(kind: InputKind): string {
+	if (kind === 'audio') return 'mp3';
+	if (kind === 'image') return 'webp';
+	return 'mp4';
+}
+
 export function buildCommandArgs(
 	inputName: string,
 	outName: string,
@@ -336,6 +399,8 @@ export function buildCommandArgs(
 	}
 	args.push('-i', inputName);
 
+	const cropExpr = resolveCropFilter(opts.crop, media);
+	const rotateExpr = resolveRotateFilter(opts.rotate);
 	const scaled = resolveResolution(opts.resolution, media);
 	const scaleExpr = scaled
 		? scaled.height
@@ -356,16 +421,19 @@ export function buildCommandArgs(
 	if (opts.format === 'gif') {
 		const w = opts.gifWidth || 480;
 		const f = opts.gifFps || 12;
+		const pre = [cropExpr, rotateExpr].filter(Boolean);
+		const prefix = pre.length ? `${pre.join(',')},` : '';
 		const vf = opts.gifPalette
-			? `fps=${f},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
-			: `fps=${f},scale=${w}:-1:flags=lanczos`;
+			? `${prefix}fps=${f},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
+			: `${prefix}fps=${f},scale=${w}:-1:flags=lanczos`;
 		args.push('-vf', vf, outName);
 		return args;
 	}
 
 	// Image output
 	if (IMAGE_FORMATS.has(opts.format)) {
-		if (scaleExpr) args.push('-vf', scaleExpr);
+		const vf = [cropExpr, rotateExpr, scaleExpr].filter(Boolean);
+		if (vf.length) args.push('-vf', vf.join(','));
 		if (opts.format === 'jpg') {
 			// Map 1..100 quality -> ffmpeg mjpeg -q:v 31..2
 			const q = Math.max(2, Math.min(31, Math.round(31 - ((opts.imageQuality - 1) / 99) * 29)));
@@ -380,30 +448,34 @@ export function buildCommandArgs(
 
 	// Video output
 	const vcodec = opts.videoCodec === 'auto' ? defaultVideoCodec(opts.format) : opts.videoCodec;
-	if (vcodec === 'copy') {
+	const mustFilter = Boolean(cropExpr || rotateExpr || scaleExpr || targetFps);
+	if (vcodec === 'copy' && !mustFilter) {
 		args.push('-c:v', 'copy');
 	} else {
 		const vf: string[] = [];
+		if (cropExpr) vf.push(cropExpr);
+		if (rotateExpr) vf.push(rotateExpr);
 		if (scaleExpr) vf.push(scaleExpr);
 		if (targetFps) vf.push(`fps=${targetFps}`);
 		if (vf.length) args.push('-vf', vf.join(','));
 
+		const effectiveVcodec = vcodec === 'copy' ? defaultVideoCodec(opts.format) : vcodec;
 		if (opts.qualityMode === 'size') {
 			const clipDur = trimmed ? Math.max(opts.trimEnd - opts.trimStart, 1) : Math.max(duration, 1);
 			const totalKbps = Math.max(150, Math.floor((opts.targetMb * 8192) / clipDur));
 			const audioKbps = !hasAudio || opts.audio === 'none' ? 0 : 96;
 			const videoKbps = Math.max(100, totalKbps - audioKbps);
-			args.push('-c:v', vcodec, '-b:v', `${videoKbps}k`, '-maxrate', `${videoKbps}k`, '-bufsize', `${videoKbps * 2}k`);
+			args.push('-c:v', effectiveVcodec, '-b:v', `${videoKbps}k`, '-maxrate', `${videoKbps}k`, '-bufsize', `${videoKbps * 2}k`);
 			const acodec = opts.format === 'webm' ? 'libopus' : 'aac';
 			args.push(...(audioKbps ? ['-c:a', acodec, '-b:a', `${audioKbps}k`] : ['-an']));
 			args.push(outName);
 			return args;
 		}
 
-		if (vcodec === 'libvpx-vp9' || vcodec === 'libvpx') {
-			args.push('-c:v', vcodec, '-crf', String(opts.crf), '-b:v', '0');
+		if (effectiveVcodec === 'libvpx-vp9' || effectiveVcodec === 'libvpx') {
+			args.push('-c:v', effectiveVcodec, '-crf', String(opts.crf), '-b:v', '0');
 		} else {
-			args.push('-c:v', vcodec, '-crf', String(opts.crf));
+			args.push('-c:v', effectiveVcodec, '-crf', String(opts.crf));
 		}
 	}
 
@@ -494,7 +566,15 @@ export function estimateOutputBytes(
 		fpsRatio = Math.min(2, targetFps / media.fps);
 	}
 	const crfFactor = 2 ** ((23 - opts.crf) / 6);
-	const codecFactor = opts.videoCodec === 'libvpx-vp9' || opts.format === 'webm' ? 0.72 : 1;
+	const resolvedCodec = opts.videoCodec === 'auto' ? defaultVideoCodec(opts.format) : opts.videoCodec;
+	const codecFactors: Record<string, number> = {
+		'libvpx-vp9': 0.72,
+		libx264: 1,
+		libvpx: 1.18,
+		libtheora: 1.55,
+		mpeg4: 1.65
+	};
+	const codecFactor = codecFactors[resolvedCodec] ?? 1;
 	const base = inputKind === 'video' ? Math.max(fileSize * durRatio, 1024) : 1024 * 1024;
 	const audioBonus = hasAudio && opts.audio !== 'none' ? 0 : 0.88;
 	return Math.max(2048, Math.round(base * resRatio * fpsRatio * crfFactor * codecFactor * audioBonus));

@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { Copy, Check, Upload, Download, X, Trash2, ChevronDown, ChevronRight, ArrowLeft, Volume2 } from '@lucide/svelte';
+	import { Dialog } from 'bits-ui';
+	import { Copy, Check, Upload, Download, X, Trash2, ChevronDown, ChevronRight, Volume2, Crop, RotateCw, File as FileIcon } from '@lucide/svelte';
 	import type { FFmpeg } from '@ffmpeg/ffmpeg';
 	import MonoSelect, { type SelectOption } from '$lib/MonoSelect.svelte';
+	import CropOverlay from '$lib/CropOverlay.svelte';
 	import {
 		CORE_META,
+		ACCEPT_MEDIA,
 		VIDEO_OUTPUT_FORMATS,
 		AUDIO_ONLY_FORMATS,
 		IMAGE_FORMATS,
@@ -13,6 +16,7 @@
 		buildCommandArgs,
 		coreAvailable,
 		createLoadedFFmpeg,
+		defaultFormatForInput,
 		defaultVideoCodec,
 		detectBestCore,
 		detectInputKind,
@@ -20,6 +24,7 @@
 		formatBytes,
 		formatTime,
 		formatsForInput,
+		isSupportedMediaFile,
 		mimeForFile,
 		parseProbeJSON,
 		parseTime,
@@ -28,6 +33,7 @@
 		resolveResolution,
 		type ConvertOptions,
 		type CoreKind,
+		type CropRect,
 		type MediaInfo
 	} from '$lib/ffmpeg';
 	import {
@@ -61,10 +67,31 @@
 	let previewError = $state(false);
 
 	let mediaEl = $state<HTMLMediaElement | null>(null);
-	let previewJobId = $state<number | null>(null);
+	let currentTime = $state(0);
+	let modalItem = $state<{ name: string; size: number; url: string; blob?: Blob } | null>(null);
+	let jobModalOpen = $state(false);
+	let cropMode = $state(false);
+
+	interface ToastState {
+		title: string;
+		detail?: string;
+		item?: { name: string; size: number; url: string; blob?: Blob };
+		isError?: boolean;
+	}
+	let toast = $state<ToastState | null>(null);
+	let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function showToast(next: ToastState, ms = 4500) {
+		if (toastTimer) clearTimeout(toastTimer);
+		toast = next;
+		toastTimer = setTimeout(() => {
+			toast = null;
+		}, ms);
+	}
 
 	let storage = $state<StorageStats>({ supported: false, files: [] });
 	let opfsThumbUrls = $state<Record<string, string>>({});
+	let lastFinishedName = $state<string | null>(null);
 
 	let opts = $state<ConvertOptions>({
 		format: 'mp4',
@@ -78,6 +105,8 @@
 		videoCodec: 'auto',
 		trimStart: 0,
 		trimEnd: 0,
+		crop: null,
+		rotate: 0,
 		gifWidth: 480,
 		gifFps: 12,
 		gifPalette: true
@@ -97,23 +126,26 @@
 	let nextJobId = 1;
 	let logs = $state<Array<{ type: 'stdout' | 'stderr'; message: string }>>([]);
 	let activeJob = $derived(jobs.find((j) => j.status === 'running') ?? null);
+	let visibleJobs = $derived(jobs.filter((j) => j.status === 'running' || j.status === 'error'));
 	let logEl = $state<HTMLDivElement | null>(null);
 
 	let memLabel = $state('');
 
-	const previewJob = $derived(
-		previewJobId !== null ? jobs.find((j) => j.id === previewJobId && j.status === 'done' && j.url) ?? null : null
-	);
-	const viewerName = $derived(previewJob?.outputName ?? file?.name ?? '');
-	const viewerUrl = $derived(previewJob?.url ?? inputUrl);
+	const modalKind = $derived(modalItem ? mediaKindFromName(modalItem.name) : 'video');
+	const viewerName = $derived(file?.name ?? '');
+	const viewerUrl = $derived(inputUrl);
 	const viewerKind = $derived.by<'video' | 'audio' | 'image'>(() => {
 		const k = mediaKindFromName(viewerName);
-		if (k !== 'video') return k;
-		if (!previewJob && media?.audioCodec && !media.videoCodec) return 'audio';
+		if (k !== 'video' && k !== 'other') return k;
+		if (media?.audioCodec && !media.videoCodec) return 'audio';
 		return 'video';
 	});
+	const canTransform = $derived(viewerKind === 'video' || viewerKind === 'image');
+	const hasCrop = $derived(
+		Boolean(opts.crop && !(opts.crop.x <= 0.005 && opts.crop.y <= 0.005 && opts.crop.w >= 0.99 && opts.crop.h >= 0.99))
+	);
 
-	const hasWorkspace = $derived(Boolean(file || previewJob));
+	const hasWorkspace = $derived(Boolean(file));
 
 	const inputKind = $derived(detectInputKind(file, media));
 	const availableFormats = $derived(formatsForInput(inputKind));
@@ -139,10 +171,10 @@
 	const audioSelectOptions = $derived<SelectOption[]>(audioOptionsForFormat(opts.format));
 
 	const originalResLabel = $derived(
-		media?.width && media?.height ? `${media.width}×${media.height} (original)` : probing ? 'probing…' : 'original'
+		media?.width && media?.height ? `${media.width}×${media.height} (original)` : 'original'
 	);
 	const originalFpsLabel = $derived(
-		media?.fps ? `${media.fps} fps (original)` : probing ? 'probing…' : 'original'
+		media?.fps ? `${media.fps} fps (original)` : 'original'
 	);
 	function resScaleLabel(pct: number): string {
 		const s = resolveResolution(`${pct}%`, media);
@@ -153,26 +185,16 @@
 		return f ? `${pct}% (${f} fps)` : `${pct}%`;
 	}
 	const resOptions = $derived<SelectOption[]>([
-		{ value: 'original', label: originalResLabel, group: 'Scale' },
-		{ value: '75%', label: resScaleLabel(75), group: 'Scale' },
-		{ value: '50%', label: resScaleLabel(50), group: 'Scale' },
-		{ value: '25%', label: resScaleLabel(25), group: 'Scale' },
-		{ value: '1920x1080', label: '1920×1080', group: 'Presets' },
-		{ value: '1280x720', label: '1280×720', group: 'Presets' },
-		{ value: '854x480', label: '854×480', group: 'Presets' },
-		{ value: '640x360', label: '640×360', group: 'Presets' },
-		{ value: 'custom', label: 'Custom…', group: 'Other' }
+		{ value: 'original', label: originalResLabel },
+		{ value: '50%', label: resScaleLabel(50) },
+		{ value: '25%', label: resScaleLabel(25) },
+		{ value: 'custom', label: 'Custom…' }
 	]);
 	const fpsOptions = $derived<SelectOption[]>([
-		{ value: 'original', label: originalFpsLabel, group: 'Scale' },
-		{ value: '75%', label: fpsScaleLabel(75), group: 'Scale' },
-		{ value: '50%', label: fpsScaleLabel(50), group: 'Scale' },
-		{ value: '25%', label: fpsScaleLabel(25), group: 'Scale' },
-		{ value: '60', label: '60 fps', group: 'Presets' },
-		{ value: '30', label: '30 fps', group: 'Presets' },
-		{ value: '24', label: '24 fps', group: 'Presets' },
-		{ value: '15', label: '15 fps', group: 'Presets' },
-		{ value: 'custom', label: 'Custom…', group: 'Other' }
+		{ value: 'original', label: originalFpsLabel },
+		{ value: '50%', label: fpsScaleLabel(50) },
+		{ value: '25%', label: fpsScaleLabel(25) },
+		{ value: 'custom', label: 'Custom…' }
 	]);
 
 	// Switch to inline custom scalar inputs when user selects "Custom…"
@@ -247,11 +269,12 @@
 	);
 	const generatedCmd = $derived(`ffmpeg ${generatedArgs.map(quoteArg).join(' ')}`);
 
-	function mediaKindFromName(name: string): 'video' | 'audio' | 'image' {
+	function mediaKindFromName(name: string): 'video' | 'audio' | 'image' | 'other' {
 		const lower = name.toLowerCase();
 		if (/\.(png|jpe?g|webp|gif|bmp|avif)$/.test(lower)) return 'image';
 		if (/\.(mp3|wav|flac|ogg|opus|m4a|aac)$/.test(lower)) return 'audio';
-		return 'video';
+		if (/\.(mp4|webm|mkv|mov|avi|m4v|ogv)$/.test(lower)) return 'video';
+		return 'other';
 	}
 
 	const duration = $derived(media?.duration ?? 0);
@@ -260,6 +283,7 @@
 	const trimStep = $derived(activeTrimUnit === 'frame' && probedFps ? 1 / probedFps : 0.1);
 	const trimLeftPct = $derived(duration > 0 ? (opts.trimStart / duration) * 100 : 0);
 	const trimRightPct = $derived(duration > 0 ? (opts.trimEnd / duration) * 100 : 100);
+	const playheadPct = $derived(duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0);
 	const totalFrames = $derived(probedFps ? Math.round(duration * probedFps) : null);
 	const trimRangeLabel = $derived(
 		activeTrimUnit === 'frame' && probedFps
@@ -269,6 +293,11 @@
 
 	const lastLog = $derived(logs.at(-1)?.message ?? '');
 	const cores: CoreKind[] = ['st', 'jspi', 'mt'];
+	const CORE_TOOLTIP: Record<CoreKind, string> = {
+		st: 'Asyncify single-threaded fallback — widest browser compatibility, slower.',
+		jspi: 'Native WebAssembly JSPI runtime — near-MT speed in one thread, no COOP/COEP required.',
+		mt: 'Multi-threaded pthreads via SharedArrayBuffer — fastest, requires COOP/COEP.'
+	};
 	const totalSavedBytes = $derived(storage.files.reduce((sum, f) => sum + f.size, 0));
 
 	function serializeJob(j: Job): AgentJobSummary {
@@ -303,21 +332,25 @@
 	async function refreshStorage() {
 		storage = await listOpfs();
 		const activeNames = new Set(storage.files.map((f) => f.name));
-		let nextMap = { ...opfsThumbUrls };
-		for (const name of Object.keys(nextMap)) {
-			if (!activeNames.has(name)) {
-				URL.revokeObjectURL(nextMap[name]);
-				delete nextMap[name];
+		const nextMap: Record<string, string> = {};
+		for (const [name, url] of Object.entries(opfsThumbUrls)) {
+			if (activeNames.has(name)) {
+				nextMap[name] = url;
+			} else {
+				URL.revokeObjectURL(url);
 			}
 		}
-		opfsThumbUrls = nextMap;
+		let changed = Object.keys(nextMap).length !== Object.keys(opfsThumbUrls).length;
 		for (const item of storage.files) {
-			if (mediaKindFromName(item.name) === 'audio' || opfsThumbUrls[item.name]) continue;
+			const k = mediaKindFromName(item.name);
+			if (k === 'audio' || k === 'other' || nextMap[item.name]) continue;
 			const f = await readFromOpfs(item.name);
-			if (f && !opfsThumbUrls[item.name]) {
-				opfsThumbUrls = { ...opfsThumbUrls, [item.name]: URL.createObjectURL(f) };
+			if (f) {
+				nextMap[item.name] = URL.createObjectURL(f);
+				changed = true;
 			}
 		}
+		if (changed) opfsThumbUrls = nextMap;
 		return storage;
 	}
 
@@ -432,35 +465,72 @@
 			},
 			previewJob: (id: number) => {
 				const target = jobs.find((j) => j.id === id && j.status === 'done' && j.url);
-				if (!target) return false;
-				selectPreviewJob(target);
+				if (!target || !target.url) return false;
+				openModal({ name: target.outputName, size: target.outputSize ?? 0, url: target.url, blob: target.blob });
 				return true;
 			}
 		});
 
 		return () => {
 			if (memTimer) clearInterval(memTimer);
+			if (toastTimer) clearTimeout(toastTimer);
 			if (inputUrl) URL.revokeObjectURL(inputUrl);
 			for (const url of Object.values(opfsThumbUrls)) URL.revokeObjectURL(url);
 			uninstallAgent();
 		};
 	});
 
-	function ensureValidFormat(kind = inputKind) {
-		const valid = formatsForInput(kind);
-		if (!valid.includes(opts.format)) {
-			opts.format = valid[0];
-		}
+	function resetOptionsForInput(kind: ReturnType<typeof detectInputKind>) {
+		opts.format = defaultFormatForInput(kind);
+		opts.qualityMode = 'crf';
+		opts.videoCodec = 'auto';
+		opts.resolution = 'original';
+		opts.fps = 'original';
+		opts.crop = null;
+		opts.rotate = 0;
+		resMode = 'preset';
+		fpsMode = 'preset';
+		cropMode = false;
+		customOutStem = null;
 	}
 
 	function seekViewer(seconds: number) {
-		if (!previewJob && mediaEl && Number.isFinite(seconds)) {
+		currentTime = Math.max(0, Math.min(seconds, duration || seconds));
+		if (mediaEl && Number.isFinite(seconds)) {
 			try {
 				mediaEl.currentTime = Math.max(0, Math.min(seconds, mediaEl.duration || seconds));
 			} catch {
 				// ignore before metadata is ready
 			}
 		}
+	}
+
+	function onMediaTimeUpdate(e: Event) {
+		const el = e.currentTarget as HTMLMediaElement;
+		currentTime = el.currentTime;
+		if (duration > 0 && opts.trimEnd > opts.trimStart && el.currentTime >= opts.trimEnd + 0.02 && !el.paused) {
+			el.pause();
+			el.currentTime = opts.trimEnd;
+			currentTime = opts.trimEnd;
+		}
+	}
+
+	function toggleCrop() {
+		if (!cropMode) {
+			if (!opts.crop) opts.crop = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+			cropMode = true;
+		} else {
+			cropMode = false;
+		}
+	}
+
+	function resetCrop() {
+		opts.crop = null;
+		cropMode = false;
+	}
+
+	function cycleRotate() {
+		opts.rotate = ((opts.rotate + 90) % 360) as 0 | 90 | 180 | 270;
 	}
 
 	function formatTrimValue(seconds: number): string {
@@ -570,7 +640,10 @@
 				if (typeof raw === 'string') {
 					media = parseProbeJSON(raw, f);
 					opts.trimEnd = Math.round(media.duration * 10) / 10;
-					ensureValidFormat(detectInputKind(f, media));
+					const detected = detectInputKind(f, media);
+					if (!formatsForInput(detected).includes(opts.format)) {
+						opts.format = defaultFormatForInput(detected);
+					}
 				}
 			}
 			await inst.deleteFile(probeOut).catch(() => {});
@@ -583,23 +656,25 @@
 
 	async function handleFile(f: File | null | undefined, options: { persist?: boolean } = {}) {
 		if (!f) return;
+		if (options.persist !== false && !isSupportedMediaFile(f)) {
+			showToast({
+				title: `Unsupported file: ${f.name}`,
+				detail: 'Select a video, audio, or supported image.',
+				isError: true
+			});
+			return;
+		}
 		const wasEmpty = !hasWorkspace;
 		const apply = () => {
 			if (inputUrl) URL.revokeObjectURL(inputUrl);
 			file = f;
 			inputUrl = URL.createObjectURL(f);
-			previewJobId = null;
 			previewError = false;
-			customOutStem = null;
+			currentTime = 0;
 			media = { name: f.name, size: f.size, duration: 0 };
 			opts.trimStart = 0;
 			opts.trimEnd = 0;
-			opts.videoCodec = 'auto';
-			opts.resolution = 'original';
-			opts.fps = 'original';
-			resMode = 'preset';
-			fpsMode = 'preset';
-			ensureValidFormat(detectInputKind(f, null));
+			resetOptionsForInput(detectInputKind(f, null));
 		};
 		if (wasEmpty) {
 			withViewTransition(apply);
@@ -628,32 +703,54 @@
 		await refreshStorage();
 	}
 
+	function openModal(item: { name: string; size: number; url: string; blob?: Blob }) {
+		modalItem = item;
+		jobModalOpen = true;
+	}
+
+	async function openStorageModal(name: string, size: number) {
+		const f = await readFromOpfs(name);
+		if (!f) return;
+		const url = opfsThumbUrls[name] ?? URL.createObjectURL(f);
+		if (!opfsThumbUrls[name]) {
+			opfsThumbUrls = { ...opfsThumbUrls, [name]: url };
+		}
+		openModal({ name, size, url, blob: f });
+	}
+
+	async function useModalAsSource() {
+		if (!modalItem) return;
+		const target = modalItem;
+		jobModalOpen = false;
+		const blob = target.blob;
+		const f = blob ? new File([blob], target.name, { type: mimeForFile(target.name) }) : await readFromOpfs(target.name);
+		if (f) await handleFile(f, { persist: false });
+	}
+
+	async function deleteModalItem() {
+		if (!modalItem) return;
+		const name = modalItem.name;
+		jobModalOpen = false;
+		await removeOpfsFile(name);
+	}
+
 	function clearFile() {
 		withViewTransition(() => {
 			if (inputUrl) URL.revokeObjectURL(inputUrl);
 			file = null;
 			inputUrl = null;
 			media = null;
-			previewJobId = null;
 			previewError = false;
 			customOutStem = null;
+			cropMode = false;
+			opts.crop = null;
+			opts.rotate = 0;
 			probing = false;
+			currentTime = 0;
 			opts.trimStart = 0;
 			opts.trimEnd = 0;
 			trimUnit = 'time';
 		});
-	}
-
-	function selectPreviewJob(job: Job) {
-		if (job.status !== 'done' || !job.url) return;
-		previewError = false;
-		previewJobId = job.id;
-	}
-
-	async function useJobAsInput(job: Job) {
-		const blob = job.blob;
-		const f = blob ? new File([blob], job.outputName, { type: mimeForFile(job.outputName) }) : await readFromOpfs(job.outputName);
-		if (f) await handleFile(f, { persist: false });
 	}
 
 	function onDrop(e: DragEvent) {
@@ -707,7 +804,14 @@
 				status: 'done'
 			});
 			await inst.deleteFile(targetOut).catch(() => {});
-			void saveToOpfs(targetOut, blob, 'output').then(() => refreshStorage());
+			await saveToOpfs(targetOut, blob, 'output');
+			lastFinishedName = targetOut;
+			await refreshStorage();
+			showToast({
+				title: `Saved ${targetOut}`,
+				detail: formatBytes(blob.size),
+				item: { name: targetOut, size: blob.size, url, blob }
+			});
 			return {
 				id,
 				inputName: file.name,
@@ -738,24 +842,40 @@
 	<!-- Header -->
 	<header class="panel mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
 		<div class="flex items-center gap-2.5">
-			<span class="text-[13px] font-semibold tracking-tight text-zinc-50">ffmpegwasm.lucasgelfond.online</span>
+			<button
+				type="button"
+				onclick={() => hasWorkspace && clearFile()}
+				title={hasWorkspace ? 'Return to dropzone' : undefined}
+				class="text-[13px] font-semibold tracking-tight text-zinc-50 transition-colors {hasWorkspace ? 'hover:text-white' : 'cursor-default'}"
+			>
+				ffmpegwasm.lucasgelfond.online
+			</button>
 			<span class="pill">0.13 · local</span>
 		</div>
 		<div class="flex items-center gap-2">
 			<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
 					{@const avail = coreAvailable(kind)}
-					<button
-						type="button"
-						disabled={!avail.ok || loadingCore}
-						title={avail.ok ? `${CORE_META[kind].pkg} (${CORE_META[kind].sizeLabel})` : avail.reason}
-						onclick={() => selectCore(kind)}
-						class="rounded-[2px] px-2.5 py-0.5 text-[10px] font-medium uppercase transition-colors {coreKind === kind
-							? 'bg-zinc-100 text-zinc-950'
-							: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
-					>
-						{kind}
-					</button>
+					<div class="group relative">
+						<button
+							type="button"
+							disabled={!avail.ok || loadingCore}
+							onclick={() => selectCore(kind)}
+							class="rounded-[2px] px-2.5 py-0.5 text-[10px] font-medium uppercase transition-colors {coreKind === kind
+								? 'bg-zinc-100 text-zinc-950'
+								: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
+						>
+							{kind}
+						</button>
+						<div
+							role="tooltip"
+							class="pointer-events-none invisible absolute top-full right-0 z-30 mt-2 w-64 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+						>
+							<span class="font-medium text-zinc-100">{kind.toUpperCase()}</span>
+							<span class="text-zinc-500"> · {CORE_META[kind].sizeLabel}</span>
+							<div class="mt-0.5 text-zinc-400">{avail.ok ? CORE_TOOLTIP[kind] : avail.reason}</div>
+						</div>
+					</div>
 				{/each}
 			</div>
 		</div>
@@ -764,8 +884,13 @@
 	<input
 		bind:this={fileInput}
 		type="file"
+		accept={ACCEPT_MEDIA}
 		class="hidden"
-		onchange={(e) => handleFile((e.currentTarget as HTMLInputElement).files?.[0])}
+		onchange={(e) => {
+			const el = e.currentTarget as HTMLInputElement;
+			handleFile(el.files?.[0]);
+			el.value = '';
+		}}
 	/>
 
 	{#if coreError}
@@ -793,10 +918,7 @@
 					: 'border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100'}"
 			>
 				<Upload class="h-5 w-5" />
-				<div class="space-y-1">
-					<div class="text-[14px] font-medium text-zinc-100">Drop video, audio, or image</div>
-					<div class="text-[11px] text-zinc-500">or click to browse · saved locally in OPFS</div>
-				</div>
+				<div class="text-[14px] font-medium text-zinc-100">Drop video, audio, or image</div>
 			</button>
 
 			{#if storage.files.length > 0}
@@ -818,7 +940,7 @@
 									onclick={() => loadOpfsFile(item.name)}
 								>
 									<div class="truncate text-[11px] text-zinc-200 hover:text-white">{item.name}</div>
-									<div class="text-[10px] text-zinc-500">{item.kind} · {formatBytes(item.size)}</div>
+									<div class="text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
 								</button>
 								<button
 									type="button"
@@ -836,7 +958,7 @@
 		</main>
 	{:else}
 		<!-- Active 2-column workspace -->
-		<main class="panel-enter grid flex-1 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+		<main class="panel-enter grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
 			<div class="flex flex-col gap-4">
 				<!-- Media Viewer / Dropzone Card -->
@@ -852,19 +974,9 @@
 				>
 					<div class="mb-3 flex items-start justify-between gap-3">
 						<div class="min-w-0">
-							<div class="flex items-center gap-2">
-								<div class="truncate text-[13px] font-medium text-zinc-100">{viewerName}</div>
-								{#if previewJob}
-									<span class="pill shrink-0">job output</span>
-								{/if}
-							</div>
+							<div class="truncate text-[13px] font-medium text-zinc-100">{viewerName}</div>
 							<div class="mt-0.5 text-[11px] text-zinc-400">
-								{#if previewJob}
-									{[
-										formatBytes(previewJob.outputSize ?? 0),
-										previewJob.elapsedSec !== undefined ? `${previewJob.elapsedSec.toFixed(1)}s` : ''
-									].filter(Boolean).join(' · ')}
-								{:else if file}
+								{#if file}
 									{[
 										formatBytes(file.size),
 										inputKind !== 'image' && media?.duration ? formatTime(media.duration) : '',
@@ -875,67 +987,92 @@
 								{/if}
 							</div>
 						</div>
-						<div class="flex shrink-0 gap-1.5">
-							{#if previewJob}
-								<button type="button" class="btn-ghost" onclick={() => (previewJobId = null)}>
-									<ArrowLeft class="h-3 w-3" />
-									<span>input</span>
+						<div class="flex shrink-0 flex-wrap justify-end gap-1.5">
+							{#if canTransform}
+								<button
+									type="button"
+									class={cropMode || hasCrop ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
+									onclick={toggleCrop}
+								>
+									<Crop class="h-3 w-3" />
+									<span>Crop</span>
 								</button>
-								<button type="button" class="btn-ghost" onclick={() => useJobAsInput(previewJob)}>
-									use as input
+								{#if hasCrop}
+									<button type="button" class="btn-ghost" onclick={resetCrop}>reset crop</button>
+								{/if}
+								<button
+									type="button"
+									class={opts.rotate ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
+									onclick={cycleRotate}
+								>
+									<RotateCw class="h-3 w-3" />
+									<span>Rotate{opts.rotate ? ` ${opts.rotate}°` : ''}</span>
 								</button>
-							{:else}
-								<button type="button" class="btn-ghost" onclick={() => fileInput?.click()}>replace</button>
-								<button type="button" class="btn-ghost" onclick={clearFile}>clear</button>
 							{/if}
+							<button type="button" class="btn-ghost" onclick={() => fileInput?.click()}>replace</button>
+							<button type="button" class="btn-ghost" onclick={clearFile}>clear</button>
 						</div>
 					</div>
 
-					<!-- Actual media viewer -->
+					<!-- Actual media viewer with optional Crop / Rotate overlay -->
 					{#if viewerUrl}
-						<div class="overflow-hidden rounded border border-zinc-800 bg-black">
+						<div class="flex {viewerKind === 'audio' ? '' : 'min-h-[200px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
 							{#key viewerUrl}
 								{#if previewError}
-									<div class="flex h-40 flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
+									<div class="flex h-40 w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
 										<div>Browser can't decode preview for this format/codec.</div>
 										<div class="text-[10px] text-zinc-500">Export to mp4 or webm to watch it here.</div>
 									</div>
 								{:else if viewerKind === 'image'}
-									<img
-										src={viewerUrl}
-										alt={viewerName}
-										class="mx-auto max-h-[340px] w-full object-contain"
-										onerror={() => (previewError = true)}
-									/>
+									<div class="relative inline-block max-w-full leading-none">
+										<img
+											src={viewerUrl}
+											alt={viewerName}
+											style="transform: rotate({opts.rotate}deg);"
+											class="block max-h-[340px] max-w-full object-contain transition-transform duration-150"
+											onerror={() => (previewError = true)}
+										/>
+										{#if cropMode && opts.crop}
+											<CropOverlay bind:crop={opts.crop} naturalWidth={media?.width} naturalHeight={media?.height} />
+										{/if}
+									</div>
 								{:else if viewerKind === 'audio'}
-									<div class="p-4">
+									<div class="w-full p-4">
 										<audio
 											bind:this={mediaEl}
 											src={viewerUrl}
 											controls
 											preload="metadata"
 											class="w-full"
+											ontimeupdate={onMediaTimeUpdate}
 											onerror={() => (previewError = true)}
 										></audio>
 									</div>
 								{:else}
-									<!-- svelte-ignore a11y_media_has_caption -->
-									<video
-										bind:this={mediaEl}
-										src={viewerUrl}
-										controls
-										playsinline
-										preload="metadata"
-										class="mx-auto max-h-[340px] w-full bg-black object-contain"
-										onerror={() => (previewError = true)}
-									></video>
+									<div class="relative inline-block max-w-full leading-none">
+										<!-- svelte-ignore a11y_media_has_caption -->
+										<video
+											bind:this={mediaEl}
+											src={viewerUrl}
+											controls={!cropMode}
+											playsinline
+											preload="metadata"
+											style="transform: rotate({opts.rotate}deg);"
+											class="block max-h-[340px] max-w-full bg-black object-contain transition-transform duration-150"
+											ontimeupdate={onMediaTimeUpdate}
+											onerror={() => (previewError = true)}
+										></video>
+										{#if cropMode && opts.crop}
+											<CropOverlay bind:crop={opts.crop} naturalWidth={media?.width} naturalHeight={media?.height} />
+										{/if}
+									</div>
 								{/if}
 							{/key}
 						</div>
 					{/if}
 
 					<!-- Monochrome Trim Bar (for input timed media) -->
-					{#if !previewJob && duration > 0}
+					{#if duration > 0}
 						<div class="mt-4">
 							<div class="relative h-6 select-none">
 								<div class="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-800"></div>
@@ -943,6 +1080,12 @@
 									class="absolute top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-100"
 									style="left: {trimLeftPct}%; right: {100 - trimRightPct}%"
 								></div>
+								{#if currentTime > 0.01}
+									<div
+										class="pointer-events-none absolute top-1/2 h-3.5 w-[2px] -translate-y-1/2 bg-zinc-400"
+										style="left: {playheadPct}%"
+									></div>
+								{/if}
 								<input
 									type="range"
 									min="0"
@@ -1035,13 +1178,13 @@
 				<section class="panel space-y-4 p-4">
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div>
-							<label class="field-label" for="fmt">Format</label>
+							<label class="field-label mb-2.5 flex h-6 items-center" for="fmt">Format</label>
 							<MonoSelect id="fmt" bind:value={opts.format} options={formatOptions} ariaLabel="Format" />
 						</div>
 
 						{#if showQuality}
 							<div>
-								<div class="mb-1 flex h-5 items-center justify-between">
+								<div class="mb-2.5 flex h-6 items-center justify-between">
 									<label
 										class="text-[11px] text-zinc-400"
 										for={outIsLossyImage ? 'img-q' : opts.qualityMode === 'crf' ? 'crf' : 'target-mb'}
@@ -1050,12 +1193,12 @@
 									</label>
 									{#if outIsVideo}
 										<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Quality mode">
-											<div class="group relative">
+											<div class="group relative flex">
 												<button
 													type="button"
 													title="CRF is a measure of quality degradation, versus just pinning to an expected size"
 													onclick={() => (opts.qualityMode = 'crf')}
-													class="rounded-[2px] px-1.5 py-px text-[9px] font-medium uppercase transition-colors {opts.qualityMode === 'crf'
+													class="rounded-[2px] px-1.5 py-0.5 text-[9px] leading-none font-medium uppercase transition-colors {opts.qualityMode === 'crf'
 														? 'bg-zinc-100 text-zinc-950'
 														: 'text-zinc-500 hover:text-zinc-200'}"
 												>
@@ -1071,7 +1214,7 @@
 											<button
 												type="button"
 												onclick={() => (opts.qualityMode = 'size')}
-												class="rounded-[2px] px-1.5 py-px text-[9px] font-medium uppercase transition-colors {opts.qualityMode === 'size'
+												class="rounded-[2px] px-1.5 py-0.5 text-[9px] leading-none font-medium uppercase transition-colors {opts.qualityMode === 'size'
 													? 'bg-zinc-100 text-zinc-950'
 													: 'text-zinc-500 hover:text-zinc-200'}"
 											>
@@ -1088,7 +1231,18 @@
 										</div>
 									{:else if opts.qualityMode === 'crf'}
 										<div class="flex w-full items-center gap-2.5">
-											<input id="crf" type="range" min="14" max="40" step="1" bind:value={opts.crf} class="w-full" />
+											<input
+												id="crf"
+												type="range"
+												min="14"
+												max="40"
+												step="1"
+												value={54 - opts.crf}
+												aria-valuetext={`CRF ${opts.crf}`}
+												title={`CRF ${opts.crf} (drag right for higher quality / larger file)`}
+												oninput={(e) => (opts.crf = 54 - Number((e.currentTarget as HTMLInputElement).value))}
+												class="w-full"
+											/>
 											<span class="w-6 text-right text-[11px] tabular-nums text-zinc-200">{opts.crf}</span>
 										</div>
 									{:else}
@@ -1110,7 +1264,7 @@
 
 						{#if showResolution}
 							<div>
-								<label class="field-label" for="res">Resolution</label>
+								<label class="field-label mb-2.5 flex h-6 items-center" for="res">Resolution</label>
 								{#if resMode === 'custom'}
 									<div class="flex h-8 items-center gap-1.5">
 										<input
@@ -1122,9 +1276,9 @@
 											aria-label="Custom width"
 											bind:value={customW}
 											oninput={updateCustomRes}
-											class="field h-8 px-2 text-center tabular-nums"
+											class="field h-8 min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
 										/>
-										<span class="text-[11px] text-zinc-500">×</span>
+										<span class="shrink-0 text-[11px] text-zinc-500">×</span>
 										<input
 											type="number"
 											min="2"
@@ -1133,9 +1287,9 @@
 											aria-label="Custom height"
 											bind:value={customH}
 											oninput={updateCustomRes}
-											class="field h-8 px-2 text-center tabular-nums"
+											class="field h-8 min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
 										/>
-										<button type="button" aria-label="Use preset resolution" class="btn-ghost h-8 shrink-0 px-1.5" onclick={exitCustomRes}>
+										<button type="button" aria-label="Use preset resolution" class="btn-ghost h-8 w-8 shrink-0 p-0" onclick={exitCustomRes}>
 											<X class="h-3 w-3" />
 										</button>
 									</div>
@@ -1147,7 +1301,7 @@
 
 						{#if showFps}
 							<div>
-								<label class="field-label" for="fps">FPS</label>
+								<label class="field-label mb-2.5 flex h-6 items-center" for="fps">FPS</label>
 								{#if fpsMode === 'custom'}
 									<div class="flex h-8 items-center gap-1.5">
 										<input
@@ -1160,9 +1314,9 @@
 											aria-label="Custom FPS"
 											bind:value={customFps}
 											oninput={updateCustomFps}
-											class="field h-8 tabular-nums"
+											class="field h-8 min-w-0 flex-1 py-0 tabular-nums"
 										/>
-										<button type="button" aria-label="Use preset FPS" class="btn-ghost h-8 shrink-0 px-1.5" onclick={exitCustomFps}>
+										<button type="button" aria-label="Use preset FPS" class="btn-ghost h-8 w-8 shrink-0 p-0" onclick={exitCustomFps}>
 											<X class="h-3 w-3" />
 										</button>
 									</div>
@@ -1174,7 +1328,7 @@
 
 						{#if showAudio}
 							<div>
-								<label class="field-label" for="audio">Audio</label>
+								<label class="field-label mb-2.5 flex h-6 items-center" for="audio">Audio</label>
 								<MonoSelect id="audio" bind:value={opts.audio} options={audioSelectOptions} ariaLabel="Audio" />
 							</div>
 						{/if}
@@ -1198,7 +1352,7 @@
 
 						{#if showCodec}
 							<div>
-								<label class="field-label" for="vcodec">Codec</label>
+								<label class="field-label mb-2.5 flex h-6 items-center" for="vcodec">Codec</label>
 								<MonoSelect id="vcodec" bind:value={opts.videoCodec} options={codecOptions} ariaLabel="Codec" />
 							</div>
 						{/if}
@@ -1206,7 +1360,7 @@
 
 					<!-- Editable output filename + estimated size -->
 					<div>
-						<div class="mb-1 flex items-center justify-between">
+						<div class="mb-2.5 flex h-6 items-center justify-between">
 							<label class="text-[11px] text-zinc-400" for="out-stem">Output</label>
 							{#if estimatedBytes !== null}
 								<span class="text-[10px] tabular-nums text-zinc-500">est. ~{formatBytes(estimatedBytes)}</span>
@@ -1304,79 +1458,49 @@
 				</section>
 			</div>
 
-			<!-- Right column: Visual Jobs (with thumbnails) + OPFS Storage (with thumbnails) -->
-			<div class="flex flex-col gap-4">
-				<!-- Jobs -->
-				<section class="panel flex flex-col">
-					<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-						<span class="text-[12px] font-medium text-zinc-100">Jobs</span>
-						<span class="text-[11px] text-zinc-500">({jobs.length})</span>
-					</div>
-					<div class="max-h-[420px] divide-y divide-zinc-800/80 overflow-y-auto">
-						{#if jobs.length === 0}
-							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">No jobs yet.</div>
-						{:else}
-							{#each jobs as job (job.id)}
-								{@const kind = mediaKindFromName(job.outputName)}
-								<div
-									class="px-3 py-2.5 transition-colors {previewJobId === job.id ? 'bg-zinc-900' : job.status === 'done' ? 'hover:bg-zinc-900/50' : ''}"
-								>
+			<!-- Right column: strictly bounded to left column height on desktop via absolute inset -->
+			<div class="relative min-h-[280px] lg:min-h-0">
+				<div class="flex max-h-[520px] flex-col gap-4 lg:absolute lg:inset-0 lg:max-h-none">
+					{#if visibleJobs.length > 0}
+					<section class="panel flex shrink-0 flex-col">
+						<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
+							<span class="text-[12px] font-medium text-zinc-100">Active jobs</span>
+							<span class="text-[11px] text-zinc-500">({visibleJobs.length})</span>
+						</div>
+						<div class="divide-y divide-zinc-800/80">
+							{#each visibleJobs as job (job.id)}
+								<div class="px-3 py-2.5">
 									<div class="flex items-center gap-2.5">
-										{#if job.status === 'done' && job.url}
-											<button
-												type="button"
-												aria-label={`Preview ${job.outputName}`}
-												onclick={() => selectPreviewJob(job)}
-												class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black"
-											>
-												{#if kind === 'image'}
-													<img src={job.url} alt={job.outputName} class="h-full w-full object-cover" />
-												{:else if kind === 'audio'}
-													<Volume2 class="h-4 w-4 text-zinc-400" />
-												{:else}
-													<!-- svelte-ignore a11y_media_has_caption -->
-													<video src={job.url} muted playsinline preload="metadata" class="h-full w-full object-cover"></video>
-												{/if}
-											</button>
-											<button
-												type="button"
-												class="min-w-0 flex-1 text-left"
-												onclick={() => selectPreviewJob(job)}
-											>
-												<div class="truncate text-[11px] text-zinc-100">{job.outputName}</div>
-												<div class="mt-0.5 text-[10px] tabular-nums text-zinc-400">{formatBytes(job.outputSize ?? 0)}</div>
-											</button>
-										{:else}
-											<div class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800 bg-zinc-900 text-[9px] text-zinc-500">
+										<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-[10px] tabular-nums text-zinc-400">
+											{#if job.status === 'running'}
+												{Math.round(job.progress * 100)}%
+											{:else}
+												!
+											{/if}
+										</div>
+										<div class="min-w-0 flex-1">
+											<div class="truncate text-[11px] text-zinc-100">{job.outputName}</div>
+											<div class="mt-0.5 text-[10px] text-zinc-400">
 												{#if job.status === 'running'}
-													{Math.round(job.progress * 100)}%
+													working…{#if job.speed} · {job.speed}{/if}
 												{:else}
-													—
+													error: {job.error}
 												{/if}
 											</div>
-											<div class="min-w-0 flex-1">
-												<div class="truncate text-[11px] text-zinc-100">{job.outputName}</div>
-												<div class="mt-0.5 text-[10px] text-zinc-400">
-													{#if job.status === 'running'}
-														working…{#if job.speed} · {job.speed}{/if}
-													{:else if job.status === 'cancelled'}
-														cancelled
-													{:else}
-														error: {job.error}
-													{/if}
-												</div>
-											</div>
-										{/if}
+										</div>
 										{#if job.status === 'running'}
 											<button type="button" class="btn-ghost shrink-0" onclick={() => cancelJob(job)}>
 												<X class="h-3 w-3" />
 												<span>cancel</span>
 											</button>
-										{:else if job.status === 'done' && job.url}
-											<a class="btn-ghost shrink-0" href={job.url} download={job.outputName}>
-												<Download class="h-3 w-3" />
-												<span>save</span>
-											</a>
+										{:else}
+											<button
+												type="button"
+												class="btn-ghost shrink-0"
+												onclick={() => (jobs = jobs.filter((j) => j.id !== job.id))}
+											>
+												dismiss
+											</button>
 										{/if}
 									</div>
 									{#if job.status === 'running'}
@@ -1389,13 +1513,13 @@
 									{/if}
 								</div>
 							{/each}
-						{/if}
-					</div>
-				</section>
+						</div>
+					</section>
+				{/if}
 
-				<!-- OPFS Storage -->
-				<section class="panel flex flex-col">
-					<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
+				<!-- OPFS Storage (fills right column height to match left workspace) -->
+				<section class="panel flex min-h-0 flex-1 flex-col">
+					<div class="flex shrink-0 items-center justify-between border-b border-zinc-800 px-4 py-2.5">
 						<span class="text-[12px] font-medium text-zinc-100">
 							Storage
 							<span class="text-[10px] font-normal text-zinc-500">
@@ -1408,54 +1532,67 @@
 							</button>
 						{/if}
 					</div>
-					<div class="max-h-[300px] divide-y divide-zinc-800/80 overflow-y-auto">
+					<div class="min-h-0 flex-1 divide-y divide-zinc-800/80 overflow-y-auto">
 						{#if !storage.supported}
 							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">OPFS unavailable in this browser.</div>
 						{:else if storage.files.length === 0}
-							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">No saved files yet.</div>
+							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">Saved media appears here.</div>
 						{:else}
 							{#each storage.files as item (item.name)}
 								{@const kind = mediaKindFromName(item.name)}
 								{@const thumb = opfsThumbUrls[item.name]}
-								<div class="flex items-center gap-2.5 px-3 py-2 transition-colors {file?.name === item.name ? 'bg-zinc-900' : 'hover:bg-zinc-900/50'}">
+								<div class="flex items-center gap-3 px-3 py-2.5 transition-colors {lastFinishedName === item.name
+									? 'bg-zinc-900/90 ring-1 ring-inset ring-zinc-100'
+									: file?.name === item.name
+										? 'bg-zinc-900'
+										: 'hover:bg-zinc-900/50'}">
 									<button
 										type="button"
-										aria-label={`Load ${item.name}`}
-										onclick={() => loadOpfsFile(item.name)}
-										class="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black"
+										aria-label={`Preview ${item.name}`}
+										onclick={() => {
+											if (lastFinishedName === item.name) lastFinishedName = null;
+											openStorageModal(item.name, item.size);
+										}}
+										class="flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black"
 									>
 										{#if kind === 'audio'}
-											<Volume2 class="h-3.5 w-3.5 text-zinc-500" />
+											<Volume2 class="h-5 w-5 text-zinc-500" />
+										{:else if kind === 'other'}
+											<FileIcon class="h-5 w-5 text-zinc-600" />
 										{:else if thumb && kind === 'image'}
 											<img src={thumb} alt={item.name} class="h-full w-full object-cover" />
 										{:else if thumb && kind === 'video'}
 											<!-- svelte-ignore a11y_media_has_caption -->
 											<video src={thumb} muted playsinline preload="metadata" class="h-full w-full object-cover"></video>
 										{:else}
-											<span class="text-[8px] text-zinc-600">…</span>
+											<span class="text-[9px] text-zinc-600">…</span>
 										{/if}
 									</button>
 									<button
 										type="button"
 										class="min-w-0 flex-1 text-left"
-										onclick={() => loadOpfsFile(item.name)}
+										onclick={() => {
+											if (lastFinishedName === item.name) lastFinishedName = null;
+											openStorageModal(item.name, item.size);
+										}}
 									>
-										<div class="truncate text-[11px] text-zinc-200">{item.name}</div>
-										<div class="text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
+										<div class="truncate text-[12px] text-zinc-100">{item.name}</div>
+										<div class="mt-0.5 text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
 									</button>
 									<button
 										type="button"
 										aria-label={`Delete ${item.name}`}
-										class="shrink-0 p-1 text-zinc-500 hover:text-zinc-100"
+										class="shrink-0 p-1.5 text-zinc-500 hover:text-zinc-100"
 										onclick={() => removeOpfsFile(item.name)}
 									>
-										<Trash2 class="h-3 w-3" />
+										<Trash2 class="h-3.5 w-3.5" />
 									</button>
 								</div>
 							{/each}
 						{/if}
 					</div>
 				</section>
+				</div>
 			</div>
 		</main>
 	{/if}
@@ -1467,3 +1604,109 @@
 		</footer>
 	{/if}
 </div>
+
+<!-- Monochrome toast (export complete / unsupported file) -->
+{#if toast}
+	<div
+		role="status"
+		aria-live="polite"
+		class="toast-enter fixed right-4 bottom-4 z-50 flex max-w-[min(92vw,380px)] items-center gap-3 rounded border {toast.isError
+			? 'border-zinc-500'
+			: 'border-zinc-700'} bg-zinc-950 px-3.5 py-2.5 shadow-2xl"
+	>
+		<div class="min-w-0 flex-1">
+			<div class="truncate text-[11px] font-medium text-zinc-100">{toast.title}</div>
+			{#if toast.detail}
+				<div class="mt-0.5 text-[10px] tabular-nums text-zinc-400">{toast.detail}</div>
+			{/if}
+		</div>
+		{#if toast.item}
+			<div class="flex shrink-0 items-center gap-1.5">
+				<button
+					type="button"
+					class="btn-ghost"
+					onclick={() => {
+						if (toast?.item) openModal(toast.item);
+						toast = null;
+					}}
+				>
+					View
+				</button>
+				<a class="btn-primary px-2.5 py-1 text-[11px]" href={toast.item.url} download={toast.item.name}>
+					<Download class="h-3 w-3" />
+					<span>Save</span>
+				</a>
+			</div>
+		{/if}
+		<button
+			type="button"
+			aria-label="Dismiss notification"
+			class="shrink-0 p-0.5 text-zinc-500 hover:text-zinc-100"
+			onclick={() => (toast = null)}
+		>
+			<X class="h-3 w-3" />
+		</button>
+	</div>
+{/if}
+
+<!-- Job preview modal (opens above workspace when clicking a completed job) -->
+<Dialog.Root bind:open={jobModalOpen}>
+	<Dialog.Portal>
+		<Dialog.Overlay class="modal-overlay fixed inset-0 z-40 bg-black/80 backdrop-blur-[2px]" />
+		<Dialog.Content
+			class="modal-content fixed top-1/2 left-1/2 z-50 w-[min(92vw,760px)] -translate-x-1/2 -translate-y-1/2 rounded border border-zinc-700 bg-zinc-950 p-4 shadow-2xl outline-none"
+		>
+			{#if modalItem && modalItem.url}
+				<div class="mb-3 flex items-start justify-between gap-3">
+					<div class="min-w-0">
+						<Dialog.Title class="truncate text-[13px] font-medium text-zinc-100">
+							{modalItem.name}
+						</Dialog.Title>
+						<Dialog.Description class="mt-0.5 text-[11px] tabular-nums text-zinc-400">
+							{formatBytes(modalItem.size)}
+						</Dialog.Description>
+					</div>
+					<Dialog.Close aria-label="Close preview" class="btn-ghost h-7 w-7 shrink-0 p-0">
+						<X class="h-3.5 w-3.5" />
+					</Dialog.Close>
+				</div>
+
+				<div class="overflow-hidden rounded border border-zinc-800 bg-black">
+					{#key modalItem.url}
+						{#if modalKind === 'image'}
+							<img src={modalItem.url} alt={modalItem.name} class="mx-auto max-h-[60vh] w-full object-contain" />
+						{:else if modalKind === 'audio'}
+							<div class="p-6">
+								<audio src={modalItem.url} controls preload="metadata" class="w-full"></audio>
+							</div>
+						{:else if modalKind === 'other'}
+							<div class="flex h-40 flex-col items-center justify-center gap-2 text-[11px] text-zinc-500">
+								<FileIcon class="h-6 w-6" />
+								<span>No preview available for this file type.</span>
+							</div>
+						{:else}
+							<!-- svelte-ignore a11y_media_has_caption -->
+							<video src={modalItem.url} controls playsinline preload="metadata" class="mx-auto max-h-[60vh] w-full bg-black object-contain"></video>
+						{/if}
+					{/key}
+				</div>
+
+				<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+					<button type="button" class="btn-ghost py-2 text-zinc-400 hover:text-zinc-100" onclick={deleteModalItem}>
+						<Trash2 class="h-3.5 w-3.5" />
+						<span>Delete</span>
+					</button>
+					<div class="flex items-center gap-2">
+						<button type="button" class="btn py-2" onclick={useModalAsSource}>
+							Use as source
+						</button>
+						<a class="btn-primary py-2" href={modalItem.url} download={modalItem.name}>
+							<Download class="h-3.5 w-3.5" />
+							<span>Download</span>
+						</a>
+					</div>
+				</div>
+			{/if}
+		</Dialog.Content>
+	</Dialog.Portal>
+</Dialog.Root>

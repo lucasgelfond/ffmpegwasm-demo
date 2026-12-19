@@ -45,7 +45,7 @@
 	<Select.Trigger
 		{id}
 		aria-label={ariaLabel}
-		class="flex w-full items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5 text-left text-[12px] text-zinc-100 outline-none transition-colors duration-150 hover:border-zinc-700 focus-visible:border-zinc-400 disabled:opacity-40"
+		class="flex h-8 w-full items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/90 px-2.5 text-left text-[12px] text-zinc-100 outline-none transition-colors duration-150 hover:border-zinc-700 focus-visible:border-zinc-400 disabled:opacity-40"
 	>
 		<span class="truncate">{selectedLabel}</span>
 		<ChevronDown class="h-3.5 w-3.5 shrink-0 text-zinc-500" />
