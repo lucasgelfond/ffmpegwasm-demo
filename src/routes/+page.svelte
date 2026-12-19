@@ -995,7 +995,9 @@
 			</button>
 		</div>
 		<div class="flex items-center gap-2.5">
-			<span class="pill">0.13 · local</span>
+			<span class="pill min-w-[10.5rem] justify-center tabular-nums">
+				v0.13{#if memLabel} · {memLabel}{/if}
+			</span>
 			<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
 					{@const avail = coreAvailable(kind)}
@@ -1103,7 +1105,7 @@
 		<!-- Active 2-column workspace (fits within single desktop viewport) -->
 		<main class="panel-enter grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
-			<div class="flex min-h-0 flex-col gap-3">
+			<div class="flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
 				<!-- Media Viewer / Dropzone Card -->
 				<section
 					class="panel viewer-enter shrink-0 p-3 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
@@ -1346,31 +1348,35 @@
 										/>
 									</label>
 
-									<div class="flex items-center justify-self-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Trim display unit">
-										<button
-											type="button"
-											onclick={() => (trimUnit = 'time')}
-											class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'time'
-												? 'bg-zinc-100 text-zinc-950'
-												: 'text-zinc-400 hover:text-zinc-100'}"
-										>
-											time
-										</button>
-										<button
-											type="button"
-											disabled={!probedFps}
-											title={probedFps ? `Show frames at ${probedFps} fps${totalFrames ? ` (${totalFrames} total)` : ''}` : 'No FPS metadata from ffprobe'}
-											onclick={() => (trimUnit = 'frame')}
-											class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'frame'
-												? 'bg-zinc-100 text-zinc-950'
-												: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
-										>
-											frame
-										</button>
-									</div>
+									{#if viewerKind !== 'audio' && probedFps}
+										<div class="flex items-center justify-self-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Trim display unit">
+											<button
+												type="button"
+												onclick={() => (trimUnit = 'time')}
+												class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'time'
+													? 'bg-zinc-100 text-zinc-950'
+													: 'text-zinc-400 hover:text-zinc-100'}"
+											>
+												time
+											</button>
+											<button
+												type="button"
+												onclick={() => (trimUnit = 'frame')}
+												class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'frame'
+													? 'bg-zinc-100 text-zinc-950'
+													: 'text-zinc-400 hover:text-zinc-100'}"
+											>
+												frame
+											</button>
+										</div>
+									{:else}
+										<span class="justify-self-center text-[10px] tabular-nums text-zinc-500">{trimRangeLabel}</span>
+									{/if}
 
 									<label class="flex items-center gap-1.5 justify-self-end">
-										<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
+										{#if viewerKind !== 'audio' && probedFps}
+											<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
+										{/if}
 										<span class="text-zinc-500">out</span>
 										<input
 											type="text"
@@ -1628,11 +1634,11 @@
 				</section>
 
 				<!-- Compact collapsible logs underneath conversion controls -->
-				<section class="panel flex flex-col">
+				<section class="panel flex min-h-0 flex-col">
 					<button
 						type="button"
 						onclick={() => (logsOpen = !logsOpen)}
-						class="flex items-center justify-between gap-2 px-4 py-1.5 text-left text-[10px] text-zinc-500 hover:text-zinc-200"
+						class="flex items-center justify-between gap-2 rounded px-4 py-1.5 text-left text-[10px] text-zinc-500 outline-none hover:text-zinc-200 focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
 					>
 						<span class="flex min-w-0 flex-1 items-center gap-1.5">
 							{#if logsOpen}
@@ -1720,15 +1726,22 @@
 
 				<!-- OPFS Storage (fills right column height to match left workspace) -->
 				<section class="panel flex min-h-0 flex-1 flex-col">
-					<div class="flex shrink-0 items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-						<span class="text-[12px] font-medium text-zinc-100">
-							Storage
-							<span class="text-[10px] font-normal text-zinc-500">
-								OPFS · {formatBytes(totalSavedBytes)}
+					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-3.5 py-2.5">
+						<div class="group relative min-w-0">
+							<span class="cursor-help text-[11px] font-medium text-zinc-100">
+								In-Browser Storage
+								<span class="font-normal text-zinc-500"> · {formatBytes(totalSavedBytes)}</span>
 							</span>
-						</span>
+							<div class="text-[9px] text-zinc-500">nothing is uploaded</div>
+							<div
+								role="tooltip"
+								class="pointer-events-none invisible absolute top-full left-0 z-30 mt-2 w-72 rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
+							>
+								This prototype uses OPFS (Origin Private File System) and stores files locally on your computer without uploading them. Click “evict all” or the trash icons to free space. Files survive refreshes, but stay in this browser and device.
+							</div>
+						</div>
 						{#if storage.files.length > 0}
-							<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-200" onclick={evictAllOpfs}>
+							<button type="button" class="shrink-0 text-[10px] text-zinc-500 hover:text-zinc-200" onclick={evictAllOpfs}>
 								evict all
 							</button>
 						{/if}
@@ -1796,13 +1809,6 @@
 				</div>
 			</div>
 		</main>
-	{/if}
-
-	<!-- Minimal footer: only memory (no redundant core / MT / zero-uploads text) -->
-	{#if memLabel}
-		<footer class="mt-3 px-1 text-[10px] text-zinc-600 tabular-nums">
-			mem: {memLabel}
-		</footer>
 	{/if}
 </div>
 
