@@ -9,9 +9,11 @@ const ASSETS = ['/', ...build, ...files.filter((f) => !f.startsWith('/core/'))];
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
 sw.addEventListener('install', (event) => {
-	sw.skipWaiting();
 	event.waitUntil(
-		caches.open(SHELL_CACHE).then((cache) => cache.addAll(ASSETS))
+		caches
+			.open(SHELL_CACHE)
+			.then((cache) => cache.addAll(ASSETS))
+			.then(() => sw.skipWaiting())
 	);
 });
 
@@ -34,15 +36,19 @@ sw.addEventListener('fetch', (event) => {
 	const url = new URL(request.url);
 	if (url.origin !== sw.location.origin) return;
 
-	// Immutable /core/* wasm/js binaries: cache-first across app versions
+	// Immutable /core/* wasm/js binaries: cache-first by pathname across app versions
 	if (url.pathname.startsWith('/core/')) {
 		event.respondWith(
 			caches.open(CORE_CACHE).then(async (cache) => {
-				const hit = await cache.match(request);
+				const hit = await cache.match(url.pathname);
 				if (hit) return hit;
-				const res = await fetch(request);
-				if (res.ok && res.status === 200) {
-					cache.put(request, res.clone());
+				const res = await fetch(url.pathname);
+				const ct = res.headers.get('content-type') ?? '';
+				const validType = url.pathname.endsWith('.wasm')
+					? ct.includes('application/wasm')
+					: ct.includes('javascript');
+				if (res.ok && res.status === 200 && validType) {
+					event.waitUntil(cache.put(url.pathname, res.clone()).catch(() => {}));
 				}
 				return res;
 			})
@@ -57,7 +63,7 @@ sw.addEventListener('fetch', (event) => {
 				const hit = await cache.match(url.pathname);
 				if (hit) return hit;
 				const res = await fetch(request);
-				if (res.ok) cache.put(url.pathname, res.clone());
+				if (res.ok) event.waitUntil(cache.put(url.pathname, res.clone()).catch(() => {}));
 				return res;
 			})
 		);
@@ -69,8 +75,10 @@ sw.addEventListener('fetch', (event) => {
 		event.respondWith(
 			fetch(request)
 				.then((res) => {
-					if (res.ok) {
-						caches.open(SHELL_CACHE).then((c) => c.put('/', res.clone()));
+					if (res.ok && url.pathname === '/') {
+						event.waitUntil(
+							caches.open(SHELL_CACHE).then((c) => c.put('/', res.clone())).catch(() => {})
+						);
 					}
 					return res;
 				})

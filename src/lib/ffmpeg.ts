@@ -620,5 +620,6 @@ export function estimateOutputBytes(
 }
 
 export function quoteArg(arg: string): string {
-	return /[\s"'\\]/.test(arg) ? `"${arg.replace(/(["\\])/g, '\\$1')}"` : arg;
+	if (!/[^A-Za-z0-9_@%+=:,./-]/.test(arg)) return arg;
+	return `'${arg.replace(/'/g, `'\\''`)}'`;
 }

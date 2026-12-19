@@ -8,6 +8,7 @@
 	import {
 		CORE_META,
 		ACCEPT_MEDIA,
+		FORMATS,
 		VIDEO_OUTPUT_FORMATS,
 		AUDIO_ONLY_FORMATS,
 		IMAGE_FORMATS,
@@ -453,7 +454,49 @@
 					await handleFile(target, { persist: false });
 				}
 				if (!file) throw new Error('No input file loaded.');
-				Object.assign(opts, optPatch);
+				// Validate untrusted agent/WebMCP option patches before mutating reactive state
+				const safePatch: Record<string, unknown> = {};
+				const numBounds: Record<string, [number, number]> = {
+					crf: [0, 51],
+					imageQuality: [1, 100],
+					targetMb: [0.1, 2000],
+					trimStart: [0, 86400],
+					trimEnd: [0, 86400],
+					rotate: [-180, 180],
+					gifWidth: [16, 4096],
+					gifFps: [1, 60]
+				};
+				for (const [k, v] of Object.entries(optPatch)) {
+					if (k in numBounds) {
+						const n = Number(v);
+						if (!Number.isFinite(n)) throw new Error(`Invalid numeric option: ${k}`);
+						const [lo, hi] = numBounds[k];
+						safePatch[k] = Math.min(hi, Math.max(lo, n));
+					} else if (k === 'format' && typeof v === 'string' && /^[a-z0-9]{2,5}$/i.test(v)) {
+						safePatch[k] = v.toLowerCase();
+					} else if (k === 'qualityMode' && (v === 'crf' || v === 'size')) {
+						safePatch[k] = v;
+					} else if (
+						(k === 'resolution' || k === 'fps' || k === 'audio' || k === 'videoCodec') &&
+						typeof v === 'string' &&
+						/^[A-Za-z0-9 _.%·:+-]{1,40}$/.test(v)
+					) {
+						safePatch[k] = v;
+					} else if (k === 'gifPalette' && typeof v === 'boolean') {
+						safePatch[k] = v;
+					} else if (k === 'crop' && (v === null || typeof v === 'object')) {
+						if (v === null) {
+							safePatch[k] = null;
+						} else {
+							const c = v as unknown as Record<string, unknown>;
+							const vals = [c.x, c.y, c.w, c.h].map(Number);
+							if (vals.every(Number.isFinite)) {
+								safePatch[k] = { x: vals[0], y: vals[1], w: vals[2], h: vals[3] };
+							}
+						}
+					}
+				}
+				Object.assign(opts, safePatch);
 				await tick();
 				const result = await convert(outputName);
 				if (!result) throw new Error('Conversion failed or already running.');
@@ -475,7 +518,12 @@
 				const maybeOut = args.at(-1);
 				let size: number | undefined;
 				let outputName: string | undefined;
-				if (exitCode === 0 && maybeOut && /\.[a-z0-9]{2,5}$/i.test(maybeOut) && !maybeOut.startsWith('-')) {
+				if (
+					exitCode === 0 &&
+					maybeOut &&
+					!maybeOut.startsWith('-') &&
+					FORMATS.some((ext) => maybeOut.toLowerCase().endsWith(`.${ext}`))
+				) {
 					try {
 						const data = await inst.readFile(maybeOut);
 						if (data instanceof Uint8Array) {
@@ -1179,7 +1227,7 @@
 										<img
 											src={viewerUrl}
 											alt={viewerName}
-											style="transform: rotate({opts.rotate}deg);"
+											style="transform: rotate({Math.max(-180, Math.min(180, Number.isFinite(opts.rotate) ? opts.rotate : 0))}deg);"
 											class="block max-h-[min(32vh,250px)] max-w-full object-contain"
 											onerror={() => (previewError = true)}
 										/>

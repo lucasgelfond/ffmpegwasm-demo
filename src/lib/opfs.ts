@@ -17,9 +17,11 @@ const META_KEY = 'ffmpegwasm:opfs-kinds';
 
 function readKinds(): Record<string, 'input' | 'output'> {
 	try {
-		return JSON.parse(localStorage.getItem(META_KEY) ?? '{}');
+		const raw = JSON.parse(localStorage.getItem(META_KEY) ?? '{}');
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return Object.create(null);
+		return Object.assign(Object.create(null), raw);
 	} catch {
-		return {};
+		return Object.create(null);
 	}
 }
 
@@ -41,8 +43,17 @@ async function getAppDir(create = true): Promise<FileSystemDirectoryHandle | nul
 	return root.getDirectoryHandle(ROOT_DIR, { create });
 }
 
+const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
 function safeName(name: string): string {
-	return name.replace(/[\\/]/g, '_').trim() || 'file';
+	const cleaned = name
+		.replace(/[\\/]/g, '_')
+		.replace(/[<>:"|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '')
+		.replace(/^[.\s-]+/, '')
+		.trim()
+		.slice(0, 200);
+	if (!cleaned || cleaned === '.' || cleaned === '..') return 'file';
+	return WIN_RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 export function uniqueFileName(name: string, existing: Iterable<string>): string {
@@ -69,8 +80,13 @@ export async function saveToOpfs(
 	const clean = safeName(name);
 	const handle = await dir.getFileHandle(clean, { create: true });
 	const writable = await handle.createWritable();
-	await writable.write(data instanceof Blob ? data : new Uint8Array(data));
-	await writable.close();
+	try {
+		await writable.write(data instanceof Blob ? data : new Uint8Array(data));
+		await writable.close();
+	} catch (err) {
+		await writable.abort().catch(() => {});
+		throw err;
+	}
 	const file = await handle.getFile();
 	const kinds = readKinds();
 	kinds[clean] = kind;
@@ -84,6 +100,7 @@ export async function saveToOpfs(
 }
 
 export async function readFromOpfs(name: string): Promise<File | null> {
+	if (!name.trim()) return null;
 	const dir = await getAppDir(false).catch(() => null);
 	if (!dir) return null;
 	try {
@@ -110,7 +127,7 @@ export async function listOpfs(): Promise<StorageStats> {
 					name,
 					size: f.size,
 					lastModified: f.lastModified,
-					kind: kinds[name] ?? 'input'
+					kind: Object.hasOwn(kinds, name) ? kinds[name] : 'input'
 				});
 			}
 		}
@@ -128,6 +145,7 @@ export async function listOpfs(): Promise<StorageStats> {
 }
 
 export async function deleteFromOpfs(name: string): Promise<void> {
+	if (!name.trim()) return;
 	const dir = await getAppDir(false).catch(() => null);
 	if (!dir) return;
 	const clean = safeName(name);
