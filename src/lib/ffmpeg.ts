@@ -288,6 +288,10 @@ export function mimeForFile(name: string): string {
 	return map[ext] ?? 'application/octet-stream';
 }
 
+export function quoteArg(arg: string): string {
+	return /[\s"'\\]/.test(arg) ? `"${arg.replace(/(["\\])/g, '\\$1')}"` : arg;
+}
+
 export function tokenizeArgs(cmd: string): string[] {
 	const stripped = cmd.trim().replace(/^ffmpeg\s+/, '');
 	const tokens: string[] = [];

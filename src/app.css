@@ -63,6 +63,28 @@ input[type='range'] {
 	accent-color: #fafafa;
 }
 
+.trim-range::-webkit-slider-thumb {
+	pointer-events: auto;
+	-webkit-appearance: none;
+	appearance: none;
+	width: 6px;
+	height: 16px;
+	border-radius: 1px;
+	background: #fafafa;
+	border: 1px solid #09090b;
+	cursor: ew-resize;
+}
+
+.trim-range::-moz-range-thumb {
+	pointer-events: auto;
+	width: 6px;
+	height: 16px;
+	border-radius: 1px;
+	background: #fafafa;
+	border: 1px solid #09090b;
+	cursor: ew-resize;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.btn:active,
 	.btn-ghost:active,

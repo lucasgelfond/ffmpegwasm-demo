@@ -17,6 +17,7 @@
 		mimeForFile,
 		outputNameFor,
 		parseProbeJSON,
+		quoteArg,
 		tokenizeArgs,
 		type ConvertOptions,
 		type CoreKind,
@@ -83,7 +84,7 @@
 	const generatedArgs = $derived(
 		buildCommandArgs(file?.name ?? 'input.mp4', outName, opts, media?.duration ?? 0)
 	);
-	const generatedCmd = $derived(`ffmpeg ${generatedArgs.join(' ')}`);
+	const generatedCmd = $derived(`ffmpeg ${generatedArgs.map(quoteArg).join(' ')}`);
 	const displayedCmd = $derived(rawOverride ?? generatedCmd);
 
 	const showVideoOptions = $derived(
@@ -101,11 +102,15 @@
 		}
 	});
 
+	function updateJob(id: number, patch: Partial<Job>) {
+		jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
+	}
+
 	function pushLog(type: 'stdout' | 'stderr', message: string) {
 		logs = [...logs.slice(-149), { type, message }];
 		const speedMatch = message.match(/speed=\s*([\d.]+x)/);
 		if (speedMatch && activeJob) {
-			activeJob.speed = speedMatch[1];
+			updateJob(activeJob.id, { speed: speedMatch[1] });
 		}
 		queueMicrotask(() => {
 			if (logEl) logEl.scrollTop = logEl.scrollHeight;
@@ -127,7 +132,7 @@
 				(t, m) => pushLog(t, m),
 				(p) => {
 					const job = jobs.find((j) => j.status === 'running');
-					if (job) job.progress = Math.max(0, Math.min(1, p));
+					if (job) updateJob(job.id, { progress: Math.max(0, Math.min(1, p)) });
 				}
 			);
 			ffmpeg = inst;
@@ -178,7 +183,7 @@
 				const raw = await inst.readFile(probeOut, 'utf8');
 				if (typeof raw === 'string') {
 					media = parseProbeJSON(raw, f);
-					opts.trimEnd = media.duration;
+					opts.trimEnd = Math.round(media.duration * 10) / 10;
 				}
 			}
 			await inst.deleteFile(probeOut).catch(() => {});
@@ -212,8 +217,9 @@
 		const args = rawOverride ? tokenizeArgs(rawOverride) : generatedArgs;
 		const targetOut = args.at(-1) || outName;
 		const controller = new AbortController();
+		const id = nextJobId++;
 		const job: Job = {
-			id: nextJobId++,
+			id,
 			inputName: file.name,
 			outputName: targetOut,
 			inputSize: file.size,
@@ -226,28 +232,28 @@
 
 		try {
 			const inst = await ensureCore();
-			// Ensure input file exists in MEMFS
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			await inst.writeFile(file.name, bytes);
 			const ret = await inst.exec(args, -1, { signal: controller.signal });
 			if (ret !== 0) throw new Error(`ffmpeg exited with code ${ret}`);
 			const out = await inst.readFile(targetOut);
 			const blob = new Blob([out as Uint8Array<ArrayBuffer>], { type: mimeForFile(targetOut) });
-			job.outputSize = blob.size;
-			job.progress = 1;
-			job.elapsedSec = (performance.now() - t0) / 1000;
-			job.url = URL.createObjectURL(blob);
-			job.status = 'done';
+			updateJob(id, {
+				outputSize: blob.size,
+				progress: 1,
+				elapsedSec: (performance.now() - t0) / 1000,
+				url: URL.createObjectURL(blob),
+				status: 'done'
+			});
 			await inst.deleteFile(targetOut).catch(() => {});
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
-			if (controller.signal.aborted || msg.includes('AbortError')) {
-				job.status = 'cancelled';
-			} else {
-				job.status = 'error';
-				job.error = msg;
-			}
-			job.elapsedSec = (performance.now() - t0) / 1000;
+			const cancelled = controller.signal.aborted || msg.includes('AbortError');
+			updateJob(id, {
+				status: cancelled ? 'cancelled' : 'error',
+				error: cancelled ? undefined : msg,
+				elapsedSec: (performance.now() - t0) / 1000
+			});
 		}
 	}
 
@@ -342,7 +348,15 @@
 						<div class="min-w-0">
 							<div class="truncate text-[13px] font-medium text-zinc-100">{file.name}</div>
 							<div class="mt-0.5 text-[11px] text-zinc-400">
-								{formatBytes(file.size)}{#if media?.duration} · {formatTime(media.duration)}{/if}{#if media?.width && media?.height} · {media.width}×{media.height}{/if}{#if media?.videoCodec} · {media.videoCodec}{/if}{#if media?.audioCodec} / {media.audioCodec}{/if}{#if media?.fps} · {media.fps} fps{/if}
+								{[
+									formatBytes(file.size),
+									media?.duration ? formatTime(media.duration) : '',
+									media?.width && media?.height ? `${media.width}×${media.height}` : '',
+									media?.videoCodec && media?.audioCodec
+										? `${media.videoCodec} / ${media.audioCodec}`
+										: media?.videoCodec || media?.audioCodec || '',
+									media?.fps ? `${media.fps} fps` : ''
+								].filter(Boolean).join(' · ')}
 							</div>
 						</div>
 						<div class="flex shrink-0 gap-1.5">
@@ -371,7 +385,20 @@
 										rawOverride = null;
 									}}
 									aria-label="Trim start"
-									class="pointer-events-auto absolute inset-0 h-full w-full cursor-pointer opacity-0"
+									class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
+								/>
+								<input
+									type="range"
+									min="0"
+									max={duration}
+									step="0.1"
+									bind:value={opts.trimEnd}
+									oninput={() => {
+										if (opts.trimEnd <= opts.trimStart) opts.trimEnd = Math.min(duration, opts.trimStart + 0.1);
+										rawOverride = null;
+									}}
+									aria-label="Trim end"
+									class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
 								/>
 							</div>
 							<div class="mt-1 flex items-center justify-between text-[11px] text-zinc-400">
@@ -704,6 +731,11 @@
 
 	<!-- Footer -->
 	<footer class="panel mt-4 px-4 py-2 text-[10px] text-zinc-500">
-		core: {activeCoreMeta.file} ({activeCoreMeta.sizeLabel}) · {coreKind === 'mt' ? 'multi-threaded' : 'single-threaded'}{#if memLabel} · mem: {memLabel}{/if} · zero uploads
+		{[
+			`core: ${activeCoreMeta.file} (${activeCoreMeta.sizeLabel})`,
+			coreKind === 'mt' ? 'multi-threaded' : 'single-threaded',
+			memLabel ? `mem: ${memLabel}` : '',
+			'zero uploads'
+		].filter(Boolean).join(' · ')}
 	</footer>
 </div>
