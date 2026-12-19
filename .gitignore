@@ -4,3 +4,6 @@ build
 .wrangler
 .DS_Store
 static/core
+
+scripts/fixtures/
+scripts/*.png

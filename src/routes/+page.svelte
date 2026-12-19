@@ -31,11 +31,14 @@
 		quoteArg,
 		resolveFps,
 		resolveResolution,
+		resolveCropFilter,
+		rotatedDimensions,
 		type ConvertOptions,
 		type CoreKind,
 		type CropRect,
 		type MediaInfo
 	} from '$lib/ffmpeg';
+	import { decodeHeifToPng, isHeifFile } from '$lib/heif';
 	import {
 		clearOpfs,
 		deleteFromOpfs,
@@ -71,6 +74,9 @@
 	let modalItem = $state<{ name: string; size: number; url: string; blob?: Blob } | null>(null);
 	let jobModalOpen = $state(false);
 	let cropMode = $state(false);
+	let rotateMode = $state(false);
+	let cropAspect = $state<string>('free');
+	let frozenFrameUrl = $state<string | null>(null);
 
 	interface ToastState {
 		title: string;
@@ -161,23 +167,47 @@
 	const isStreamCopy = $derived(outIsVideo && opts.videoCodec === 'copy');
 
 	const showQuality = $derived((outIsVideo && !isStreamCopy) || outIsLossyImage);
-	const showResolution = $derived((outIsVideo && !isStreamCopy) || outIsImage);
+	const showResolution = $derived((outIsVideo && !isStreamCopy) || outIsImage || outIsGif);
 	const showFps = $derived(outIsVideo && !isStreamCopy);
 	const showAudio = $derived((outIsVideo && hasAudio) || (outIsAudio && !LOSSLESS_AUDIO_FORMATS.has(opts.format)));
 	const showCodec = $derived(outIsVideo);
 	const autoCodecLabel = $derived(`auto (${defaultVideoCodec(opts.format)})`);
+	const isVideoToImage = $derived(outIsImage && inputKind === 'video');
+
+	const rotatedDims = $derived(rotatedDimensions(media?.width, media?.height, opts.rotate));
+	const cropFilterStr = $derived(resolveCropFilter(opts.crop, media, opts.rotate));
+	const activeDims = $derived.by(() => {
+		if (cropFilterStr) {
+			const m = cropFilterStr.match(/^crop=(\d+):(\d+)/);
+			if (m) return { width: Number(m[1]), height: Number(m[2]) };
+		}
+		return rotatedDims;
+	});
+	const cropPixelSummary = $derived(activeDims ? `${activeDims.width}×${activeDims.height} px` : '');
+	const aspectPresets: Array<{ id: string; label: string; ratio: number | null }> = [
+		{ id: 'free', label: 'Free', ratio: null },
+		{ id: '1:1', label: '1:1', ratio: 1 },
+		{ id: '16:9', label: '16:9', ratio: 16 / 9 },
+		{ id: '9:16', label: '9:16', ratio: 9 / 16 },
+		{ id: '4:3', label: '4:3', ratio: 4 / 3 },
+		{ id: '3:2', label: '3:2', ratio: 3 / 2 }
+	];
+	const cropAspectRatio = $derived(aspectPresets.find((a) => a.id === cropAspect)?.ratio ?? null);
 
 	const formatOptions = $derived<SelectOption[]>(availableFormats.map((f) => ({ value: f, label: f })));
 	const audioSelectOptions = $derived<SelectOption[]>(audioOptionsForFormat(opts.format));
 
+	const scaleRefMedia = $derived(
+		activeDims && media ? { ...media, width: activeDims.width, height: activeDims.height } : media
+	);
 	const originalResLabel = $derived(
-		media?.width && media?.height ? `${media.width}×${media.height} (original)` : 'original'
+		activeDims ? `${activeDims.width}×${activeDims.height} (original)` : 'original'
 	);
 	const originalFpsLabel = $derived(
 		media?.fps ? `${media.fps} fps (original)` : 'original'
 	);
 	function resScaleLabel(pct: number): string {
-		const s = resolveResolution(`${pct}%`, media);
+		const s = resolveResolution(`${pct}%`, scaleRefMedia);
 		return s?.height ? `${pct}% (${s.width}×${s.height})` : `${pct}%`;
 	}
 	function fpsScaleLabel(pct: number): string {
@@ -265,7 +295,16 @@
 		file ? estimateOutputBytes(file.size, media, opts, inputKind, hasAudio) : null
 	);
 	const generatedArgs = $derived(
-		buildCommandArgs(file?.name ?? 'input.mp4', outName, opts, media?.duration ?? 0, inputKind, hasAudio, media)
+		buildCommandArgs(
+			file?.name ?? 'input.mp4',
+			outName,
+			opts,
+			media?.duration ?? 0,
+			inputKind,
+			hasAudio,
+			media,
+			isVideoToImage ? currentTime : undefined
+		)
 	);
 	const generatedCmd = $derived(`ffmpeg ${generatedArgs.map(quoteArg).join(' ')}`);
 
@@ -491,7 +530,64 @@
 		resMode = 'preset';
 		fpsMode = 'preset';
 		cropMode = false;
+		rotateMode = false;
+		cropAspect = 'free';
+		frozenFrameUrl = null;
 		customOutStem = null;
+	}
+
+	function captureVideoFrame(): string | null {
+		if (viewerKind !== 'video' || !(mediaEl instanceof HTMLVideoElement)) return null;
+		const vw = mediaEl.videoWidth;
+		const vh = mediaEl.videoHeight;
+		if (!vw || !vh) return null;
+		try {
+			const deg = ((opts.rotate % 360) + 360) % 360;
+			const rad = (deg * Math.PI) / 180;
+			const cos = Math.abs(Math.cos(rad));
+			const sin = Math.abs(Math.sin(rad));
+			const cw = Math.max(2, Math.round(vw * cos + vh * sin));
+			const ch = Math.max(2, Math.round(vw * sin + vh * cos));
+			const canvas = document.createElement('canvas');
+			canvas.width = cw;
+			canvas.height = ch;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) return null;
+			ctx.fillStyle = '#000';
+			ctx.fillRect(0, 0, cw, ch);
+			ctx.translate(cw / 2, ch / 2);
+			ctx.rotate(rad);
+			ctx.drawImage(mediaEl, -vw / 2, -vh / 2, vw, vh);
+			return canvas.toDataURL('image/jpeg', 0.9);
+		} catch {
+			return null;
+		}
+	}
+
+	function refreshFrozenFrame() {
+		if (viewerKind !== 'video') {
+			frozenFrameUrl = null;
+			return;
+		}
+		if (cropMode || rotateMode) {
+			const snap = captureVideoFrame();
+			if (snap) frozenFrameUrl = snap;
+		}
+	}
+
+	function applyCropAspect(id: string) {
+		cropAspect = id;
+		const preset = aspectPresets.find((a) => a.id === id);
+		if (!preset?.ratio || !rotatedDims) return;
+		const imgRatio = rotatedDims.width / rotatedDims.height;
+		const targetNormRatio = preset.ratio / imgRatio;
+		let w = 0.85;
+		let h = w / targetNormRatio;
+		if (h > 0.85) {
+			h = 0.85;
+			w = h * targetNormRatio;
+		}
+		opts.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
 	}
 
 	function seekViewer(seconds: number) {
@@ -508,7 +604,7 @@
 	function onMediaTimeUpdate(e: Event) {
 		const el = e.currentTarget as HTMLMediaElement;
 		currentTime = el.currentTime;
-		if (duration > 0 && opts.trimEnd > opts.trimStart && el.currentTime >= opts.trimEnd + 0.02 && !el.paused) {
+		if (!isVideoToImage && duration > 0 && opts.trimEnd > opts.trimStart && el.currentTime >= opts.trimEnd + 0.02 && !el.paused) {
 			el.pause();
 			el.currentTime = opts.trimEnd;
 			currentTime = opts.trimEnd;
@@ -519,18 +615,30 @@
 		if (!cropMode) {
 			if (!opts.crop) opts.crop = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
 			cropMode = true;
+			refreshFrozenFrame();
 		} else {
 			cropMode = false;
+			if (!rotateMode) frozenFrameUrl = null;
 		}
 	}
 
 	function resetCrop() {
 		opts.crop = null;
+		cropAspect = 'free';
 		cropMode = false;
+		if (!rotateMode) frozenFrameUrl = null;
 	}
 
-	function cycleRotate() {
-		opts.rotate = ((opts.rotate + 90) % 360) as 0 | 90 | 180 | 270;
+	function toggleRotate() {
+		rotateMode = !rotateMode;
+		if (rotateMode) refreshFrozenFrame();
+		else if (!cropMode) frozenFrameUrl = null;
+	}
+
+	function setRotate(deg: number) {
+		opts.rotate = Math.max(-180, Math.min(180, Math.round(deg)));
+		if (cropMode && cropAspect !== 'free') applyCropAspect(cropAspect);
+		if (cropMode || rotateMode) refreshFrozenFrame();
 	}
 
 	function formatTrimValue(seconds: number): string {
@@ -663,6 +771,20 @@
 				isError: true
 			});
 			return;
+		}
+		if (isHeifFile(f)) {
+			showToast({ title: `Decoding ${f.name}…`, detail: 'Loading libheif-js on demand' }, 15000);
+			try {
+				f = await decodeHeifToPng(f);
+				toast = null;
+			} catch (e) {
+				showToast({
+					title: `HEIF decode failed`,
+					detail: e instanceof Error ? e.message : String(e),
+					isError: true
+				});
+				return;
+			}
 		}
 		const wasEmpty = !hasWorkspace;
 		const apply = () => {
@@ -836,23 +958,45 @@
 	function cancelJob(job: Job) {
 		job.controller?.abort();
 	}
+	function onWindowKeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || !hasWorkspace || jobModalOpen) return;
+		const active = document.activeElement;
+		if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.getAttribute('role') === 'combobox')) {
+			return;
+		}
+		if (document.querySelector('.mono-popover')) return;
+		clearFile();
+	}
 </script>
 
-<div class="mx-auto flex min-h-screen max-w-[1120px] flex-col px-4 py-4">
+<svelte:window onkeydown={onWindowKeydown} />
+
+<div class="mx-auto flex h-screen max-w-[1140px] flex-col overflow-y-auto px-4 py-3 lg:overflow-hidden">
 	<!-- Header -->
-	<header class="panel mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+	<header class="panel mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2">
 		<div class="flex items-center gap-2.5">
 			<button
 				type="button"
 				onclick={() => hasWorkspace && clearFile()}
-				title={hasWorkspace ? 'Return to dropzone' : undefined}
-				class="text-[13px] font-semibold tracking-tight text-zinc-50 transition-colors {hasWorkspace ? 'hover:text-white' : 'cursor-default'}"
+				title={hasWorkspace ? 'Return to dropzone (Esc)' : undefined}
+				class="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-zinc-50 transition-colors {hasWorkspace ? 'hover:text-white' : 'cursor-default'}"
 			>
-				ffmpegwasm.lucasgelfond.online
+				<svg viewBox="0 0 32 32" class="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+					<rect width="32" height="32" rx="6" fill="#18181b" stroke="#3f3f46" />
+					<path
+						d="M8 9h5.5L8 15v2.5L17.5 9H24l-14.5 14H15l9-8.5V17l-6.5 6H24"
+						stroke="#fafafa"
+						stroke-width="2.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
+				<span>ffmpeg.wasm</span>
 			</button>
-			<span class="pill">0.13 · local</span>
+			<span class="hidden text-[11px] text-zinc-500 sm:inline">ffmpeg in the browser</span>
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-2.5">
+			<span class="pill">0.13 · local</span>
 			<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
 					{@const avail = coreAvailable(kind)}
@@ -957,13 +1101,13 @@
 			{/if}
 		</main>
 	{:else}
-		<!-- Active 2-column workspace -->
-		<main class="panel-enter grid flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-stretch">
+		<!-- Active 2-column workspace (fits within single desktop viewport) -->
+		<main class="panel-enter grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
-			<div class="flex flex-col gap-4">
+			<div class="flex min-h-0 flex-col gap-3">
 				<!-- Media Viewer / Dropzone Card -->
 				<section
-					class="panel viewer-enter p-4 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
+					class="panel viewer-enter shrink-0 p-3 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
 					aria-label="Media viewer"
 					ondragover={(e) => {
 						e.preventDefault();
@@ -972,10 +1116,15 @@
 					ondragleave={() => (dragging = false)}
 					ondrop={onDrop}
 				>
-					<div class="mb-3 flex items-start justify-between gap-3">
-						<div class="min-w-0">
-							<div class="truncate text-[13px] font-medium text-zinc-100">{viewerName}</div>
-							<div class="mt-0.5 text-[11px] text-zinc-400">
+					<div class="mb-2 flex items-start justify-between gap-3">
+						<button
+							type="button"
+							onclick={() => fileInput?.click()}
+							title="Click to replace file (or drop a new one)"
+							class="min-w-0 text-left"
+						>
+							<div class="truncate text-[12px] font-medium text-zinc-100 hover:text-white">{viewerName}</div>
+							<div class="mt-0.5 text-[10px] text-zinc-400">
 								{#if file}
 									{[
 										formatBytes(file.size),
@@ -986,7 +1135,7 @@
 									].filter(Boolean).join(' · ')}
 								{/if}
 							</div>
-						</div>
+						</button>
 						<div class="flex shrink-0 flex-wrap justify-end gap-1.5">
 							{#if canTransform}
 								<button
@@ -997,29 +1146,24 @@
 									<Crop class="h-3 w-3" />
 									<span>Crop</span>
 								</button>
-								{#if hasCrop}
-									<button type="button" class="btn-ghost" onclick={resetCrop}>reset crop</button>
-								{/if}
 								<button
 									type="button"
-									class={opts.rotate ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
-									onclick={cycleRotate}
+									class={rotateMode || opts.rotate !== 0 ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
+									onclick={toggleRotate}
 								>
 									<RotateCw class="h-3 w-3" />
 									<span>Rotate{opts.rotate ? ` ${opts.rotate}°` : ''}</span>
 								</button>
 							{/if}
-							<button type="button" class="btn-ghost" onclick={() => fileInput?.click()}>replace</button>
-							<button type="button" class="btn-ghost" onclick={clearFile}>clear</button>
 						</div>
 					</div>
 
-					<!-- Actual media viewer with optional Crop / Rotate overlay -->
+					<!-- Actual media viewer with optional Crop / Rotate frame overlay -->
 					{#if viewerUrl}
-						<div class="flex {viewerKind === 'audio' ? '' : 'min-h-[200px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
+						<div class="flex {viewerKind === 'audio' ? '' : 'min-h-[160px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
 							{#key viewerUrl}
 								{#if previewError}
-									<div class="flex h-40 w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
+									<div class="flex h-36 w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
 										<div>Browser can't decode preview for this format/codec.</div>
 										<div class="text-[10px] text-zinc-500">Export to mp4 or webm to watch it here.</div>
 									</div>
@@ -1029,15 +1173,20 @@
 											src={viewerUrl}
 											alt={viewerName}
 											style="transform: rotate({opts.rotate}deg);"
-											class="block max-h-[340px] max-w-full object-contain transition-transform duration-150"
+											class="block max-h-[min(32vh,250px)] max-w-full object-contain"
 											onerror={() => (previewError = true)}
 										/>
 										{#if cropMode && opts.crop}
-											<CropOverlay bind:crop={opts.crop} naturalWidth={media?.width} naturalHeight={media?.height} />
+											<CropOverlay
+												bind:crop={opts.crop}
+												naturalWidth={rotatedDims?.width}
+												naturalHeight={rotatedDims?.height}
+												aspectRatio={cropAspectRatio}
+											/>
 										{/if}
 									</div>
 								{:else if viewerKind === 'audio'}
-									<div class="w-full p-4">
+									<div class="w-full p-3">
 										<audio
 											bind:this={mediaEl}
 											src={viewerUrl}
@@ -1054,16 +1203,30 @@
 										<video
 											bind:this={mediaEl}
 											src={viewerUrl}
-											controls={!cropMode}
+											controls={!(cropMode || rotateMode)}
 											playsinline
 											preload="metadata"
-											style="transform: rotate({opts.rotate}deg);"
-											class="block max-h-[340px] max-w-full bg-black object-contain transition-transform duration-150"
+											class="block max-h-[min(32vh,250px)] max-w-full bg-black object-contain {(cropMode || rotateMode) && frozenFrameUrl ? 'invisible' : ''}"
 											ontimeupdate={onMediaTimeUpdate}
+											onloadeddata={() => {
+												if (cropMode || rotateMode) refreshFrozenFrame();
+											}}
 											onerror={() => (previewError = true)}
 										></video>
+										{#if (cropMode || rotateMode) && frozenFrameUrl}
+											<img
+												src={frozenFrameUrl}
+												alt="Current frame"
+												class="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+											/>
+										{/if}
 										{#if cropMode && opts.crop}
-											<CropOverlay bind:crop={opts.crop} naturalWidth={media?.width} naturalHeight={media?.height} />
+											<CropOverlay
+												bind:crop={opts.crop}
+												naturalWidth={rotatedDims?.width}
+												naturalHeight={rotatedDims?.height}
+												aspectRatio={cropAspectRatio}
+											/>
 										{/if}
 									</div>
 								{/if}
@@ -1071,70 +1234,124 @@
 						</div>
 					{/if}
 
+					<!-- Inline Crop preset bar -->
+					{#if cropMode && canTransform}
+						<div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
+							<div class="flex flex-wrap items-center gap-1">
+								{#each aspectPresets as preset}
+									<button
+										type="button"
+										onclick={() => applyCropAspect(preset.id)}
+										class="rounded-[2px] px-2 py-0.5 text-[10px] font-medium transition-colors {cropAspect === preset.id
+											? 'bg-zinc-100 text-zinc-950'
+											: 'text-zinc-400 hover:text-zinc-100'}"
+									>
+										{preset.label}
+									</button>
+								{/each}
+							</div>
+							<div class="flex items-center gap-2">
+								{#if cropPixelSummary}
+									<span class="text-[10px] tabular-nums text-zinc-400">{cropPixelSummary}</span>
+								{/if}
+								<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-100" onclick={resetCrop}>
+									reset
+								</button>
+							</div>
+						</div>
+					{/if}
+
+					<!-- Inline Rotate angle bar (supports partial angles like 10°) -->
+					{#if rotateMode && canTransform}
+						<div class="mt-2 flex items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
+							<button type="button" class="btn-ghost px-1.5 py-0.5 text-[10px]" onclick={() => setRotate(opts.rotate - 90)}>−90°</button>
+							<input
+								type="range"
+								min="-180"
+								max="180"
+								step="1"
+								value={opts.rotate}
+								aria-label="Rotation angle"
+								oninput={(e) => setRotate(Number((e.currentTarget as HTMLInputElement).value))}
+								class="w-full"
+							/>
+							<button type="button" class="btn-ghost px-1.5 py-0.5 text-[10px]" onclick={() => setRotate(opts.rotate + 90)}>+90°</button>
+							<span class="w-10 text-right text-[10px] tabular-nums text-zinc-200">{opts.rotate}°</span>
+							{#if opts.rotate !== 0}
+								<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-100" onclick={() => setRotate(0)}>reset</button>
+							{/if}
+						</div>
+					{/if}
+
 					<!-- Monochrome Trim Bar (for input timed media) -->
 					{#if duration > 0}
-						<div class="mt-4">
-							<div class="relative h-6 select-none">
-								<div class="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-800"></div>
-								<div
-									class="absolute top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-100"
-									style="left: {trimLeftPct}%; right: {100 - trimRightPct}%"
-								></div>
-								{#if currentTime > 0.01}
+						<div class="mt-2.5">
+							{#if isVideoToImage}
+								<div class="flex items-center justify-between text-[10px] text-zinc-400">
+									<span>Extracting frame at <span class="tabular-nums text-zinc-100">{formatTime(currentTime)}</span></span>
+									<span class="text-zinc-500">scrub video to pick frame</span>
+								</div>
+							{:else}
+								<div class="relative h-5 select-none">
+									<div class="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-800"></div>
 									<div
-										class="pointer-events-none absolute top-1/2 h-3.5 w-[2px] -translate-y-1/2 bg-zinc-400"
-										style="left: {playheadPct}%"
+										class="absolute top-1/2 h-[3px] -translate-y-1/2 rounded bg-zinc-100"
+										style="left: {trimLeftPct}%; right: {100 - trimRightPct}%"
 									></div>
-								{/if}
-								<input
-									type="range"
-									min="0"
-									max={duration}
-									step={trimStep}
-									bind:value={opts.trimStart}
-									oninput={() => {
-										if (opts.trimStart >= opts.trimEnd) opts.trimStart = Math.max(0, opts.trimEnd - trimStep);
-										seekViewer(opts.trimStart);
-									}}
-									aria-label="Trim start"
-									class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
-								/>
-								<input
-									type="range"
-									min="0"
-									max={duration}
-									step={trimStep}
-									bind:value={opts.trimEnd}
-									oninput={() => {
-										if (opts.trimEnd <= opts.trimStart) opts.trimEnd = Math.min(duration, opts.trimStart + trimStep);
-										seekViewer(opts.trimEnd);
-									}}
-									aria-label="Trim end"
-									class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
-								/>
-							</div>
-							<div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-								<label class="flex items-center gap-1.5">
-									<span class="text-zinc-500">in</span>
+									{#if currentTime > 0.01}
+										<div
+											class="pointer-events-none absolute top-1/2 h-3.5 w-[2px] -translate-y-1/2 bg-zinc-400"
+											style="left: {playheadPct}%"
+										></div>
+									{/if}
 									<input
-										type="text"
-										inputmode="decimal"
-										value={formatTrimValue(opts.trimStart)}
-										aria-label="Trim start value"
-										onblur={(e) => commitTrimInput('start', e.currentTarget as HTMLInputElement)}
-										onkeydown={(e) => {
-											if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+										type="range"
+										min="0"
+										max={duration}
+										step={trimStep}
+										bind:value={opts.trimStart}
+										oninput={() => {
+											if (opts.trimStart >= opts.trimEnd) opts.trimStart = Math.max(0, opts.trimEnd - trimStep);
+											seekViewer(opts.trimStart);
 										}}
-										class="w-[6.75rem] rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-center text-[11px] tabular-nums text-zinc-200 outline-none focus:border-zinc-500"
+										aria-label="Trim start"
+										class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
 									/>
-								</label>
+									<input
+										type="range"
+										min="0"
+										max={duration}
+										step={trimStep}
+										bind:value={opts.trimEnd}
+										oninput={() => {
+											if (opts.trimEnd <= opts.trimStart) opts.trimEnd = Math.min(duration, opts.trimStart + trimStep);
+											seekViewer(opts.trimEnd);
+										}}
+										aria-label="Trim end"
+										class="trim-range pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent"
+									/>
+								</div>
+								<div class="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-[11px] text-zinc-400">
+									<label class="flex items-center gap-1.5 justify-self-start">
+										<span class="text-zinc-500">in</span>
+										<input
+											type="text"
+											inputmode="decimal"
+											value={formatTrimValue(opts.trimStart)}
+											aria-label="Trim start value"
+											onblur={(e) => commitTrimInput('start', e.currentTarget as HTMLInputElement)}
+											onkeydown={(e) => {
+												if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+											}}
+											class="w-[6.75rem] rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-center text-[11px] tabular-nums text-zinc-200 outline-none focus:border-zinc-500"
+										/>
+									</label>
 
-								<div class="flex items-center gap-2">
-									<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Trim display unit">
+									<div class="flex items-center justify-self-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Trim display unit">
 										<button
 											type="button"
 											onclick={() => (trimUnit = 'time')}
-											class="rounded-[2px] px-2 py-0.5 text-[10px] font-medium transition-colors {activeTrimUnit === 'time'
+											class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'time'
 												? 'bg-zinc-100 text-zinc-950'
 												: 'text-zinc-400 hover:text-zinc-100'}"
 										>
@@ -1145,37 +1362,37 @@
 											disabled={!probedFps}
 											title={probedFps ? `Show frames at ${probedFps} fps${totalFrames ? ` (${totalFrames} total)` : ''}` : 'No FPS metadata from ffprobe'}
 											onclick={() => (trimUnit = 'frame')}
-											class="rounded-[2px] px-2 py-0.5 text-[10px] font-medium transition-colors {activeTrimUnit === 'frame'
+											class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'frame'
 												? 'bg-zinc-100 text-zinc-950'
 												: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
 										>
 											frame
 										</button>
 									</div>
-									<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
-								</div>
 
-								<label class="flex items-center gap-1.5">
-									<span class="text-zinc-500">out</span>
-									<input
-										type="text"
-										inputmode="decimal"
-										value={formatTrimValue(opts.trimEnd)}
-										aria-label="Trim end value"
-										onblur={(e) => commitTrimInput('end', e.currentTarget as HTMLInputElement)}
-										onkeydown={(e) => {
-											if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
-										}}
-										class="w-[6.75rem] rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-center text-[11px] tabular-nums text-zinc-200 outline-none focus:border-zinc-500"
-									/>
-								</label>
-							</div>
+									<label class="flex items-center gap-1.5 justify-self-end">
+										<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
+										<span class="text-zinc-500">out</span>
+										<input
+											type="text"
+											inputmode="decimal"
+											value={formatTrimValue(opts.trimEnd)}
+											aria-label="Trim end value"
+											onblur={(e) => commitTrimInput('end', e.currentTarget as HTMLInputElement)}
+											onkeydown={(e) => {
+												if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+											}}
+											class="w-[6.75rem] rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-center text-[11px] tabular-nums text-zinc-200 outline-none focus:border-zinc-500"
+										/>
+									</label>
+								</div>
+							{/if}
 						</div>
 					{/if}
 				</section>
 
 				<!-- Unified adaptive controls panel -->
-				<section class="panel space-y-4 p-4">
+				<section class="panel shrink-0 space-y-3 p-3.5">
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<div>
 							<label class="field-label mb-2.5 flex h-6 items-center" for="fmt">Format</label>
@@ -1335,17 +1552,13 @@
 
 						{#if outIsGif}
 							<div>
-								<label class="field-label" for="gif-w">Width (px)</label>
-								<input id="gif-w" type="number" min="120" max="1280" step="40" class="field" bind:value={opts.gifWidth} />
+								<label class="field-label mb-2.5 flex h-6 items-center" for="gif-fps">GIF FPS</label>
+								<input id="gif-fps" type="number" min="4" max="30" step="1" class="field h-8 tabular-nums" bind:value={opts.gifFps} />
 							</div>
-							<div>
-								<label class="field-label" for="gif-fps">GIF FPS</label>
-								<input id="gif-fps" type="number" min="4" max="30" step="1" class="field" bind:value={opts.gifFps} />
-							</div>
-							<div class="sm:col-span-2">
+							<div class="flex items-end pb-1">
 								<label class="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
 									<input type="checkbox" bind:checked={opts.gifPalette} />
-									<span>Two-pass palettegen/paletteuse (sharper colors)</span>
+									<span>Two-pass palette (sharper)</span>
 								</label>
 							</div>
 						{/if}
@@ -1471,22 +1684,11 @@
 							{#each visibleJobs as job (job.id)}
 								<div class="px-3 py-2.5">
 									<div class="flex items-center gap-2.5">
-										<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-[10px] tabular-nums text-zinc-400">
-											{#if job.status === 'running'}
-												{Math.round(job.progress * 100)}%
-											{:else}
-												!
-											{/if}
-										</div>
 										<div class="min-w-0 flex-1">
 											<div class="truncate text-[11px] text-zinc-100">{job.outputName}</div>
-											<div class="mt-0.5 text-[10px] text-zinc-400">
-												{#if job.status === 'running'}
-													working…{#if job.speed} · {job.speed}{/if}
-												{:else}
-													error: {job.error}
-												{/if}
-											</div>
+											{#if job.status === 'error'}
+												<div class="mt-0.5 text-[10px] text-zinc-400">error: {job.error}</div>
+											{/if}
 										</div>
 										{#if job.status === 'running'}
 											<button type="button" class="btn-ghost shrink-0" onclick={() => cancelJob(job)}>

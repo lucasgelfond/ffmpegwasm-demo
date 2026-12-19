@@ -17,7 +17,13 @@ Minimal, monochrome, 100% local media converter powered by `ffmpeg.wasm` 0.13, l
 ## Core Hosting Note
 The compiled `ffmpeg-core*.wasm` binaries are 27–33 MB (above Cloudflare Workers static assets' 25 MiB per-file limit).
 - **Local dev:** place the ESM builds under `static/core/st/` and `static/core/mt/` (gitignored).
-- **Production:** set `PUBLIC_CORE_BASE_URL` to your R2 bucket (or let it default to jsDelivr once `@ffmpeg/core@0.13.0` is published).
+- **Production:** [src/worker.ts](src/worker.ts) serves `/core/*` same-origin directly from the `ffmpegwasm-cores` R2 bucket (with `Cross-Origin-Resource-Policy: same-origin` and immutable caching), so everything works seamlessly under COOP/COEP. Override with `PUBLIC_CORE_BASE_URL` if hosting elsewhere.
+
+## Reproducible Prelinger GIF Demo
+```bash
+node scripts/repro-prelinger-gif.mjs
+```
+Downloads the public-domain Prelinger Archives clip (`lstrike`), rotates 10°, crops square (`1:1`), converts to a 10 fps half-resolution GIF in-browser via Playwright, and opens the result modal.
 
 ## Development
 ```bash

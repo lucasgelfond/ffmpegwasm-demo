@@ -36,7 +36,7 @@ export interface ConvertOptions {
 	trimStart: number;
 	trimEnd: number;
 	crop: CropRect | null;
-	rotate: 0 | 90 | 180 | 270;
+	rotate: number;
 	gifWidth: number;
 	gifFps: number;
 	gifPalette: boolean;
@@ -62,7 +62,7 @@ export const LOSSLESS_AUDIO_FORMATS = new Set<string>(['wav', 'flac']);
 export const SUPPORTED_INPUT_EXTS = new Set<string>([
 	'mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'ogv', 'flv', 'wmv', 'mpg', 'mpeg', '3gp',
 	'mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a', 'aac', 'wma',
-	'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff'
+	'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'heic', 'heif'
 ]);
 
 export const ACCEPT_MEDIA = [
@@ -75,6 +75,8 @@ export const ACCEPT_MEDIA = [
 	'image/bmp',
 	'image/avif',
 	'image/tiff',
+	'image/heic',
+	'image/heif',
 	...Array.from(SUPPORTED_INPUT_EXTS, (e) => `.${e}`)
 ].join(',');
 
@@ -82,7 +84,11 @@ export function isSupportedMediaFile(file: File): boolean {
 	const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
 	if (SUPPORTED_INPUT_EXTS.has(ext)) return true;
 	if (file.type.startsWith('video/') || file.type.startsWith('audio/')) return true;
-	if (['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/tiff'].includes(file.type)) {
+	if (
+		['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/tiff', 'image/heic', 'image/heif'].includes(
+			file.type
+		)
+	) {
 		return true;
 	}
 	return false;
@@ -168,29 +174,19 @@ export function coreAvailable(kind: CoreKind): { ok: boolean; reason?: string } 
 
 function coreURLs(kind: CoreKind): { coreURL: string; wasmURL: string } {
 	const customBase = (import.meta.env.PUBLIC_CORE_BASE_URL as string | undefined)?.replace(/\/$/, '');
-	const isDev = import.meta.env.DEV;
 	const jsName = kind === 'jspi' ? 'ffmpeg-core-jspi.js' : 'ffmpeg-core.js';
 	const wasmName = kind === 'jspi' ? 'ffmpeg-core-jspi.wasm' : 'ffmpeg-core.wasm';
+	const dir = kind === 'mt' ? 'mt' : 'st';
 
 	if (customBase) {
-		const dir = kind === 'mt' ? 'mt' : 'st';
 		return {
 			coreURL: `${customBase}/${dir}/${jsName}`,
 			wasmURL: `${customBase}/${dir}/${wasmName}`
 		};
 	}
-	if (isDev) {
-		const dir = kind === 'mt' ? 'mt' : 'st';
-		return {
-			coreURL: `/core/${dir}/${jsName}`,
-			wasmURL: `/core/${dir}/${wasmName}`
-		};
-	}
-	const pkg = kind === 'mt' ? '@ffmpeg/core-mt@0.13.0' : '@ffmpeg/core@0.13.0';
-	const base = `https://cdn.jsdelivr.net/npm/${pkg}/dist/esm`;
 	return {
-		coreURL: `${base}/${jsName}`,
-		wasmURL: `${base}/${wasmName}`
+		coreURL: `/core/${dir}/${jsName}`,
+		wasmURL: `/core/${dir}/${wasmName}`
 	};
 }
 
@@ -357,23 +353,51 @@ export function resolveFps(fps: string, media: MediaInfo | null): number | null 
 	return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-export function resolveCropFilter(crop: CropRect | null, media: MediaInfo | null): string | null {
-	if (!crop || !media?.width || !media?.height) return null;
+export function rotatedDimensions(
+	width: number | undefined,
+	height: number | undefined,
+	rotate: number
+): { width: number; height: number } | null {
+	if (!width || !height) return null;
+	const deg = ((rotate % 360) + 360) % 360;
+	if (deg === 0 || deg === 180) return { width, height };
+	if (deg === 90 || deg === 270) return { width: height, height: width };
+	const rad = (deg * Math.PI) / 180;
+	const cos = Math.abs(Math.cos(rad));
+	const sin = Math.abs(Math.sin(rad));
+	const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+	return {
+		width: even(width * cos + height * sin),
+		height: even(width * sin + height * cos)
+	};
+}
+
+export function resolveCropFilter(
+	crop: CropRect | null,
+	media: MediaInfo | null,
+	rotate = 0
+): string | null {
+	const dims = rotatedDimensions(media?.width, media?.height, rotate);
+	if (!crop || !dims) return null;
 	const full = crop.x <= 0.005 && crop.y <= 0.005 && crop.w >= 0.99 && crop.h >= 0.99;
 	if (full) return null;
 	const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
-	const x = even(Math.max(0, Math.min(0.98, crop.x)) * media.width);
-	const y = even(Math.max(0, Math.min(0.98, crop.y)) * media.height);
-	const w = even(Math.min(media.width - x, Math.max(2, crop.w * media.width)));
-	const h = even(Math.min(media.height - y, Math.max(2, crop.h * media.height)));
+	const x = even(Math.max(0, Math.min(0.98, crop.x)) * dims.width);
+	const y = even(Math.max(0, Math.min(0.98, crop.y)) * dims.height);
+	const w = even(Math.min(dims.width - x, Math.max(2, crop.w * dims.width)));
+	const h = even(Math.min(dims.height - y, Math.max(2, crop.h * dims.height)));
 	return `crop=${w}:${h}:${x}:${y}`;
 }
 
-export function resolveRotateFilter(rotate: 0 | 90 | 180 | 270): string | null {
-	if (rotate === 90) return 'transpose=1';
-	if (rotate === 180) return 'transpose=2,transpose=2';
-	if (rotate === 270) return 'transpose=2';
-	return null;
+export function resolveRotateFilter(rotate: number): string | null {
+	const norm = ((Math.round(rotate * 100) / 100) % 360 + 360) % 360;
+	if (norm === 0) return null;
+	if (norm === 90) return 'transpose=1';
+	if (norm === 180) return 'transpose=2,transpose=2';
+	if (norm === 270) return 'transpose=2';
+	const signed = norm > 180 ? norm - 360 : norm;
+	const rad = ((signed * Math.PI) / 180).toFixed(4);
+	return `rotate=${rad}:ow=rotw(${rad}):oh=roth(${rad}):fillcolor=black`;
 }
 
 export function defaultFormatForInput(kind: InputKind): string {
@@ -389,19 +413,34 @@ export function buildCommandArgs(
 	duration: number,
 	inputKind: InputKind = 'video',
 	hasAudio = true,
-	media: MediaInfo | null = null
+	media: MediaInfo | null = null,
+	frameTime?: number
 ): string[] {
 	const args: string[] = [];
+	const isVideoToImage = IMAGE_FORMATS.has(opts.format) && inputKind === 'video';
 	const trimmed =
-		duration > 0 && (opts.trimStart > 0.05 || opts.trimEnd < duration - 0.05) && opts.trimEnd > opts.trimStart;
+		!isVideoToImage &&
+		duration > 0 &&
+		(opts.trimStart > 0.05 || opts.trimEnd < duration - 0.05) &&
+		opts.trimEnd > opts.trimStart;
 	if (trimmed) {
 		args.push('-ss', opts.trimStart.toFixed(3), '-to', opts.trimEnd.toFixed(3));
+	} else if (isVideoToImage && frameTime && frameTime > 0.05) {
+		args.push('-ss', frameTime.toFixed(3));
 	}
 	args.push('-i', inputName);
 
-	const cropExpr = resolveCropFilter(opts.crop, media);
 	const rotateExpr = resolveRotateFilter(opts.rotate);
-	const scaled = resolveResolution(opts.resolution, media);
+	const cropExpr = resolveCropFilter(opts.crop, media, opts.rotate);
+	const croppedDims = cropExpr
+		? (() => {
+				const m = cropExpr.match(/^crop=(\d+):(\d+)/);
+				return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+			})()
+		: rotatedDimensions(media?.width, media?.height, opts.rotate);
+	const scaleRefMedia =
+		croppedDims && media ? { ...media, width: croppedDims.width, height: croppedDims.height } : media;
+	const scaled = resolveResolution(opts.resolution, scaleRefMedia);
 	const scaleExpr = scaled
 		? scaled.height
 			? `scale=${scaled.width}:${scaled.height}`
@@ -417,22 +456,22 @@ export function buildCommandArgs(
 		return args;
 	}
 
-	// GIF output
+	// GIF output (supports rotate -> crop -> fps -> scale + optional palette)
 	if (opts.format === 'gif') {
-		const w = opts.gifWidth || 480;
 		const f = opts.gifFps || 12;
-		const pre = [cropExpr, rotateExpr].filter(Boolean);
-		const prefix = pre.length ? `${pre.join(',')},` : '';
+		const gifScale = scaleExpr ?? (opts.gifWidth ? `scale=${opts.gifWidth}:-1:flags=lanczos` : null);
+		const gifScaleLanczos = gifScale && !gifScale.includes('flags=') ? `${gifScale}:flags=lanczos` : gifScale;
+		const pre = [rotateExpr, cropExpr, `fps=${f}`, gifScaleLanczos].filter(Boolean).join(',');
 		const vf = opts.gifPalette
-			? `${prefix}fps=${f},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
-			: `${prefix}fps=${f},scale=${w}:-1:flags=lanczos`;
+			? `${pre},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
+			: pre;
 		args.push('-vf', vf, outName);
 		return args;
 	}
 
-	// Image output
+	// Image output (rotate -> crop -> scale)
 	if (IMAGE_FORMATS.has(opts.format)) {
-		const vf = [cropExpr, rotateExpr, scaleExpr].filter(Boolean);
+		const vf = [rotateExpr, cropExpr, scaleExpr].filter(Boolean);
 		if (vf.length) args.push('-vf', vf.join(','));
 		if (opts.format === 'jpg') {
 			// Map 1..100 quality -> ffmpeg mjpeg -q:v 31..2
@@ -441,20 +480,20 @@ export function buildCommandArgs(
 		} else if (opts.format === 'webp') {
 			args.push('-quality', String(Math.max(1, Math.min(100, Math.round(opts.imageQuality)))));
 		}
-		if (inputKind === 'video') args.push('-frames:v', '1');
+		if (isVideoToImage) args.push('-frames:v', '1');
 		args.push(outName);
 		return args;
 	}
 
-	// Video output
+	// Video output (rotate -> crop -> scale -> fps)
 	const vcodec = opts.videoCodec === 'auto' ? defaultVideoCodec(opts.format) : opts.videoCodec;
-	const mustFilter = Boolean(cropExpr || rotateExpr || scaleExpr || targetFps);
+	const mustFilter = Boolean(rotateExpr || cropExpr || scaleExpr || targetFps);
 	if (vcodec === 'copy' && !mustFilter) {
 		args.push('-c:v', 'copy');
 	} else {
 		const vf: string[] = [];
-		if (cropExpr) vf.push(cropExpr);
 		if (rotateExpr) vf.push(rotateExpr);
+		if (cropExpr) vf.push(cropExpr);
 		if (scaleExpr) vf.push(scaleExpr);
 		if (targetFps) vf.push(`fps=${targetFps}`);
 		if (vf.length) args.push('-vf', vf.join(','));

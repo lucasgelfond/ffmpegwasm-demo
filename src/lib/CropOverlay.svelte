@@ -4,11 +4,13 @@
 	let {
 		crop = $bindable<CropRect>({ x: 0.1, y: 0.1, w: 0.8, h: 0.8 }),
 		naturalWidth,
-		naturalHeight
+		naturalHeight,
+		aspectRatio = null
 	}: {
 		crop: CropRect;
 		naturalWidth?: number;
 		naturalHeight?: number;
+		aspectRatio?: number | null; // width / height in pixels
 	} = $props();
 
 	let container = $state<HTMLDivElement | null>(null);
@@ -25,7 +27,7 @@
 	const pixelLabel = $derived.by(() => {
 		if (!naturalWidth || !naturalHeight) return `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}%`;
 		const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
-		return `${even(crop.w * naturalWidth)}×${even(crop.h * naturalHeight)}`;
+		return `${even(crop.w * naturalWidth)}×${even(crop.h * naturalHeight)} px`;
 	});
 
 	function clamp(v: number, lo: number, hi: number): number {
@@ -66,7 +68,30 @@
 		if (drag.handle.includes('n')) y1 = clamp(o.y + dy, 0, y2 - MIN);
 		if (drag.handle.includes('s')) y2 = clamp(o.y + o.h + dy, y1 + MIN, 1);
 
-		crop = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+		let w = x2 - x1;
+		let h = y2 - y1;
+
+		if (aspectRatio && rect.height > 0) {
+			const containerRatio = (naturalWidth && naturalHeight ? naturalWidth / naturalHeight : rect.width / rect.height);
+			// w_norm * containerRatio / h_norm === aspectRatio
+			const targetNormRatio = aspectRatio / containerRatio;
+			if (w / h > targetNormRatio) {
+				w = h * targetNormRatio;
+			} else {
+				h = w / targetNormRatio;
+			}
+			if (drag.handle.includes('w')) x1 = x2 - w;
+			else x2 = x1 + w;
+			if (drag.handle.includes('n')) y1 = y2 - h;
+			else y2 = y1 + h;
+
+			if (x1 < 0) { x1 = 0; w = Math.min(x2, 1); h = w / targetNormRatio; }
+			if (y1 < 0) { y1 = 0; h = Math.min(y2, 1); w = h * targetNormRatio; }
+			if (x1 + w > 1) { w = 1 - x1; h = w / targetNormRatio; }
+			if (y1 + h > 1) { h = 1 - y1; w = h * targetNormRatio; }
+		}
+
+		crop = { x: x1, y: y1, w: Math.max(MIN, w), h: Math.max(MIN, h) };
 	}
 
 	function onPointerUp() {
@@ -94,8 +119,8 @@
 		<div class="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/25"></div>
 		<div class="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/25"></div>
 
-		<!-- Dimension readout -->
-		<div class="pointer-events-none absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[9px] tabular-nums text-zinc-100">
+		<!-- Live pixel dimension readout -->
+		<div class="pointer-events-none absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] tabular-nums text-zinc-100">
 			{pixelLabel}
 		</div>
 
