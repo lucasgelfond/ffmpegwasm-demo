@@ -1,0 +1,13 @@
+# Static site on Cloudflare Workers static assets.
+# COOP/COEP headers are set in static/_headers so @ffmpeg/core-mt works.
+# Note: ffmpeg-core*.wasm binaries are 27–33 MB (> Cloudflare's 25 MiB asset limit),
+# so serve them from R2 or jsDelivr via PUBLIC_CORE_BASE_URL (see README.md).
+name = "ffmpegwasm-demo"
+compatibility_date = "2026-09-01"
+routes = [
+  { pattern = "ffmpegwasm.lucasgelfond.online", custom_domain = true }
+]
+
+[assets]
+directory = "build"
+not_found_handling = "single-page-application"
