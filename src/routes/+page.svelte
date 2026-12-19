@@ -993,7 +993,6 @@
 				</svg>
 				<span>ffmpeg.wasm</span>
 			</button>
-			<span class="hidden text-[11px] text-zinc-500 sm:inline">ffmpeg in the browser</span>
 		</div>
 		<div class="flex items-center gap-2.5">
 			<span class="pill">0.13 · local</span>
