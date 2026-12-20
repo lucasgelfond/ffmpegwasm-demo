@@ -8,3 +8,6 @@
 
 /service-worker.js
   Cache-Control: no-cache
+
+/og-preview.gif
+  Cross-Origin-Resource-Policy: cross-origin
