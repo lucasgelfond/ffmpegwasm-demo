@@ -1209,7 +1209,7 @@
 									onclick={toggleRotate}
 								>
 									<RotateCw class="h-3 w-3 {rotateMode || opts.rotate !== 0 ? 'text-zinc-200' : 'text-zinc-500'}" />
-									<span class="tabular-nums">Rotate{opts.rotate ? ` ${opts.rotate}°` : ''}</span>
+									<span>Rotate</span>
 								</button>
 							{/if}
 						</div>
