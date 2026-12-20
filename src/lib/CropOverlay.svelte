@@ -102,44 +102,63 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={container}
-	class="absolute inset-0 z-10 overflow-hidden select-none touch-none"
+	class="absolute inset-0 z-10 select-none touch-none"
 	onpointermove={onPointerMove}
 	onpointerup={onPointerUp}
 	onpointercancel={onPointerUp}
 >
-	<!-- Crop rectangle with outside mask via box-shadow -->
+	<!-- Clipped outside mask + rule-of-thirds overlay -->
+	<div class="pointer-events-none absolute inset-0 overflow-hidden">
+		<div
+			class="absolute border border-zinc-100 shadow-[0_0_0_9999px_rgba(0,0,0,0.62)]"
+			style="left: {crop.x * 100}%; top: {crop.y * 100}%; width: {crop.w * 100}%; height: {crop.h * 100}%;"
+		>
+			<!-- Rule of thirds hairlines -->
+			<div class="absolute inset-y-0 left-1/3 w-px bg-white/25"></div>
+			<div class="absolute inset-y-0 left-2/3 w-px bg-white/25"></div>
+			<div class="absolute inset-x-0 top-1/3 h-px bg-white/25"></div>
+			<div class="absolute inset-x-0 top-2/3 h-px bg-white/25"></div>
+
+			<!-- Live pixel dimension readout -->
+			<div class="absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] tabular-nums text-zinc-100">
+				{pixelLabel}
+			</div>
+		</div>
+	</div>
+
+	<!-- Interactive crop move region + generous 44×44px corner touch handles (unclipped at edges) -->
 	<div
-		class="absolute cursor-move border border-zinc-100 shadow-[0_0_0_9999px_rgba(0,0,0,0.62)]"
+		class="absolute cursor-move"
 		style="left: {crop.x * 100}%; top: {crop.y * 100}%; width: {crop.w * 100}%; height: {crop.h * 100}%;"
 		onpointerdown={(e) => onPointerDown(e, 'move')}
 	>
-		<!-- Rule of thirds hairlines -->
-		<div class="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/25"></div>
-		<div class="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/25"></div>
-		<div class="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/25"></div>
-		<div class="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/25"></div>
-
-		<!-- Live pixel dimension readout -->
-		<div class="pointer-events-none absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] tabular-nums text-zinc-100">
-			{pixelLabel}
-		</div>
-
-		<!-- Corner handles -->
 		<div
-			class="absolute -top-1 -left-1 h-3 w-3 cursor-nwse-resize border-t-2 border-l-2 border-white"
+			aria-label="Resize top-left crop corner"
+			class="absolute -top-[14px] -left-[14px] z-20 flex h-[44px] w-[44px] cursor-nwse-resize items-start justify-start p-[12px] touch-none"
 			onpointerdown={(e) => onPointerDown(e, 'nw')}
-		></div>
+		>
+			<div class="pointer-events-none h-[16px] w-[16px] border-t-[3px] border-l-[3px] border-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:h-[13px] sm:w-[13px] sm:border-t-2 sm:border-l-2"></div>
+		</div>
 		<div
-			class="absolute -top-1 -right-1 h-3 w-3 cursor-nesw-resize border-t-2 border-r-2 border-white"
+			aria-label="Resize top-right crop corner"
+			class="absolute -top-[14px] -right-[14px] z-20 flex h-[44px] w-[44px] cursor-nesw-resize items-start justify-end p-[12px] touch-none"
 			onpointerdown={(e) => onPointerDown(e, 'ne')}
-		></div>
+		>
+			<div class="pointer-events-none h-[16px] w-[16px] border-t-[3px] border-r-[3px] border-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:h-[13px] sm:w-[13px] sm:border-t-2 sm:border-r-2"></div>
+		</div>
 		<div
-			class="absolute -bottom-1 -left-1 h-3 w-3 cursor-nesw-resize border-b-2 border-l-2 border-white"
+			aria-label="Resize bottom-left crop corner"
+			class="absolute -bottom-[14px] -left-[14px] z-20 flex h-[44px] w-[44px] cursor-nesw-resize items-end justify-start p-[12px] touch-none"
 			onpointerdown={(e) => onPointerDown(e, 'sw')}
-		></div>
+		>
+			<div class="pointer-events-none h-[16px] w-[16px] border-b-[3px] border-l-[3px] border-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:h-[13px] sm:w-[13px] sm:border-b-2 sm:border-l-2"></div>
+		</div>
 		<div
-			class="absolute -right-1 -bottom-1 h-3 w-3 cursor-nwse-resize border-r-2 border-b-2 border-white"
+			aria-label="Resize bottom-right crop corner"
+			class="absolute -right-[14px] -bottom-[14px] z-20 flex h-[44px] w-[44px] cursor-nwse-resize items-end justify-end p-[12px] touch-none"
 			onpointerdown={(e) => onPointerDown(e, 'se')}
-		></div>
+		>
+			<div class="pointer-events-none h-[16px] w-[16px] border-r-[3px] border-b-[3px] border-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:h-[13px] sm:w-[13px] sm:border-r-2 sm:border-b-2"></div>
+		</div>
 	</div>
 </div>
