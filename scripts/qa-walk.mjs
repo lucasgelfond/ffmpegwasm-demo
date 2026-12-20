@@ -165,7 +165,7 @@ try {
 	// 6. Reset & evict all
 	await page.keyboard.press('Escape');
 	await page.waitForTimeout(300);
-	const evict = page.getByRole('button', { name: 'evict all' });
+	const evict = page.getByRole('button', { name: 'clear', exact: true });
 	if (await evict.isVisible()) await evict.click();
 	await page.waitForTimeout(300);
 	const left = await page.evaluate(async () => (await window.__ffmpegwasm.listFiles()).files.length);

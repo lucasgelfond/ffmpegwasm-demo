@@ -1122,8 +1122,8 @@
 							<span class="font-normal tabular-nums text-zinc-500">{storage.files.length}</span>
 							<span class="font-normal tabular-nums text-zinc-500">{formatBytes(totalSavedBytes)}</span>
 						</span>
-						<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={evictAllOpfs}>
-							evict all
+						<button type="button" class="text-[11px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={evictAllOpfs}>
+							clear
 						</button>
 					</div>
 					<div class="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -1772,29 +1772,28 @@
 				<section class="panel flex min-h-0 flex-1 flex-col">
 					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] px-3.5 py-2.5">
 						<div class="group relative min-w-0">
-							<span class="flex cursor-help items-baseline gap-2 text-[11px] font-medium text-zinc-100">
-								<span>In-Browser Storage</span>
-								<span class="font-normal tabular-nums text-zinc-500">{formatBytes(totalSavedBytes)}</span>
-							</span>
-							<div class="mt-0.5 text-[10px] text-zinc-500">nothing is uploaded</div>
+							<span class="cursor-help text-[12px] font-medium text-zinc-100">In-Browser Storage</span>
+							<div class="mt-0.5 text-[11px] tabular-nums text-zinc-400">
+								{formatBytes(totalSavedBytes)} stored locally
+							</div>
 							<div
 								role="tooltip"
-								class="pointer-events-none invisible absolute top-full left-0 z-30 mt-2 w-72 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-2 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
+								class="pointer-events-none invisible absolute top-full left-0 z-30 mt-2 w-72 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-2 text-[11px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
 							>
-								This prototype uses OPFS (Origin Private File System) and stores files locally on your computer without uploading them. Click “evict all” or the trash icons to free space. Files survive refreshes, but stay in this browser and device.
+								This prototype uses OPFS (Origin Private File System) and stores files locally on your computer without uploading them. Click “clear” or the trash icons to free space. Files survive refreshes, but stay in this browser and device.
 							</div>
 						</div>
 						{#if storage.files.length > 0}
-							<button type="button" class="shrink-0 text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={evictAllOpfs}>
-								evict all
+							<button type="button" class="shrink-0 text-[11px] text-zinc-400 transition-colors hover:text-zinc-100" onclick={evictAllOpfs}>
+								clear
 							</button>
 						{/if}
 					</div>
 					<div class="min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto">
 						{#if !storage.supported}
-							<div class="px-4 py-6 text-center text-[11px] text-zinc-500">OPFS unavailable in this browser</div>
+							<div class="px-4 py-6 text-center text-[12px] text-zinc-500">OPFS unavailable in this browser</div>
 						{:else if storage.files.length === 0}
-							<div class="px-4 py-6 text-center text-[11px] text-zinc-500">Saved media appears here</div>
+							<div class="px-4 py-6 text-center text-[12px] text-zinc-500">Saved media appears here</div>
 						{:else}
 							{#each storage.files as item (item.name)}
 								{@const kind = mediaKindFromName(item.name)}
@@ -1834,8 +1833,8 @@
 											openStorageModal(item.name, item.size);
 										}}
 									>
-										<div class="truncate text-[12px] text-zinc-100">{item.name}</div>
-										<div class="mt-0.5 text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
+										<div class="truncate text-[13px] text-zinc-100">{item.name}</div>
+										<div class="mt-0.5 text-[11px] tabular-nums text-zinc-400">{formatBytes(item.size)}</div>
 									</button>
 									<button
 										type="button"
