@@ -1157,9 +1157,9 @@
 		</main>
 	{:else}
 		<!-- Active 2-column workspace (fits within single desktop viewport) -->
-		<main class="panel-enter grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1120px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] min-[1120px]:items-stretch">
+		<main class="panel-enter flex flex-col gap-3 min-[1120px]:grid min-[1120px]:min-h-0 min-[1120px]:flex-1 min-[1120px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] min-[1120px]:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
-			<div class="flex min-h-0 flex-col gap-3 min-[1120px]:overflow-y-auto">
+			<div class="flex flex-col gap-3 min-[1120px]:min-h-0 min-[1120px]:overflow-y-auto">
 				<!-- Media Viewer / Dropzone Card -->
 				<section
 					class="panel viewer-enter shrink-0 p-3 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
@@ -1338,8 +1338,8 @@
 						</div>
 					{/if}
 
-					<!-- Monochrome Trim Bar (for input timed media) -->
-					{#if duration > 0}
+					<!-- Monochrome Trim Bar (for input timed media only) -->
+					{#if viewerKind !== 'image' && duration > 0}
 						<div class="mt-2.5">
 							{#if isVideoToImage}
 								<div class="flex items-center justify-between text-[10px] text-zinc-400">
@@ -1730,8 +1730,8 @@
 				</section>
 			</div>
 
-			<!-- Right column: stacks below when narrower than 1120px, bounded to left column height on wide desktop -->
-			<div class="relative min-h-[280px] min-[1120px]:min-h-0">
+			<!-- Right column: stacks cleanly below when narrower than 1120px, bounded to left column height on wide desktop -->
+			<div class="min-[1120px]:relative min-[1120px]:min-h-0">
 				<div class="flex max-h-[520px] flex-col gap-4 min-[1120px]:absolute min-[1120px]:inset-0 min-[1120px]:max-h-none">
 					{#if visibleJobs.length > 0}
 					<section class="panel flex shrink-0 flex-col">
@@ -1935,7 +1935,7 @@
 				<div class="overflow-hidden rounded border border-zinc-800 bg-black">
 					{#key modalItem.url}
 						{#if modalKind === 'image'}
-							<img src={modalItem.url} alt={modalItem.name} class="mx-auto max-h-[60vh] w-full object-contain" />
+							<img src={modalItem.url} alt={modalItem.name} class="mx-auto block max-h-[55vh] max-w-full object-contain" />
 						{:else if modalKind === 'audio'}
 							<div class="p-6">
 								<audio src={modalItem.url} controls preload="metadata" class="w-full"></audio>
@@ -1947,7 +1947,7 @@
 							</div>
 						{:else}
 							<!-- svelte-ignore a11y_media_has_caption -->
-							<video src={modalItem.url} controls playsinline preload="metadata" class="mx-auto max-h-[60vh] w-full bg-black object-contain"></video>
+							<video src={modalItem.url} controls playsinline preload="metadata" class="mx-auto block max-h-[55vh] max-w-full bg-black object-contain"></video>
 						{/if}
 					{/key}
 				</div>

@@ -4,7 +4,7 @@ import { build, files, version } from '$service-worker';
 
 const SHELL_CACHE = `ffmpegwasm-shell-${version}`;
 const CORE_CACHE = 'ffmpegwasm-core-v1';
-const ASSETS = ['/', ...build, ...files.filter((f) => !f.startsWith('/core/'))];
+const ASSETS = [...build, ...files.filter((f) => !f.startsWith('/core/') && f !== '/og-preview.gif')];
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
@@ -12,7 +12,7 @@ sw.addEventListener('install', (event) => {
 	event.waitUntil(
 		caches
 			.open(SHELL_CACHE)
-			.then((cache) => cache.addAll(ASSETS))
+			.then((cache) => cache.addAll(['/', ...ASSETS]))
 			.then(() => sw.skipWaiting())
 	);
 });
