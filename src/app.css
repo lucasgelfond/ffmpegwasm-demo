@@ -37,25 +37,25 @@ button:not(:disabled) {
 
 @layer components {
 	.panel {
-		@apply rounded border border-zinc-800 bg-zinc-950/90;
+		@apply rounded-lg border border-white/[0.08] bg-[#0e0e11];
 	}
 	.btn {
-		@apply inline-flex items-center justify-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition-[background-color,border-color,color,transform] duration-150 ease-(--ease-out) hover:border-zinc-500 hover:bg-zinc-800 hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40;
+		@apply inline-flex items-center justify-center gap-1.5 rounded-[5px] border border-white/[0.12] bg-zinc-900 px-3 py-1.5 text-[11px] font-medium text-zinc-200 transition-[background-color,border-color,color,transform] duration-150 ease-(--ease-out) hover:border-white/[0.22] hover:bg-zinc-800 hover:text-white active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 disabled:cursor-not-allowed disabled:opacity-40;
 	}
 	.btn-ghost {
-		@apply inline-flex items-center justify-center gap-1 rounded border border-zinc-800 bg-transparent px-2 py-0.5 text-[11px] text-zinc-400 transition-[background-color,border-color,color,transform] duration-150 ease-(--ease-out) hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 active:scale-[0.98] disabled:opacity-40;
+		@apply inline-flex items-center justify-center gap-1.5 rounded-[5px] border border-white/[0.08] bg-transparent px-2.5 py-1 text-[11px] text-zinc-400 transition-[background-color,border-color,color,transform] duration-150 ease-(--ease-out) hover:border-white/[0.16] hover:bg-zinc-900 hover:text-zinc-100 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 disabled:opacity-40;
 	}
 	.btn-primary {
-		@apply inline-flex items-center justify-center gap-1.5 rounded border border-zinc-100 bg-zinc-100 px-4 py-2 text-[12px] font-medium text-zinc-950 transition-[background-color,transform] duration-150 ease-(--ease-out) hover:bg-white active:scale-[0.99] disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-800 disabled:text-zinc-500;
+		@apply inline-flex items-center justify-center gap-1.5 rounded-[5px] border border-zinc-100 bg-zinc-100 px-4 py-2 text-[12px] font-medium text-zinc-950 transition-[background-color,border-color,transform] duration-150 ease-(--ease-out) hover:border-white hover:bg-white active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:border-white/[0.08] disabled:bg-zinc-800 disabled:text-zinc-500;
 	}
 	.field {
-		@apply w-full appearance-none rounded border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5 text-[12px] text-zinc-100 outline-none transition-colors focus:border-zinc-400 disabled:opacity-40;
+		@apply h-[30px] w-full appearance-none rounded-[5px] border border-white/[0.09] bg-zinc-900/90 px-2.5 text-[12px] text-zinc-100 outline-none transition-colors focus:border-zinc-400 disabled:opacity-40;
 	}
 	.field-label {
 		@apply mb-1 block text-[11px] text-zinc-400;
 	}
 	.pill {
-		@apply inline-flex items-center rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400;
+		@apply inline-flex items-center rounded-[5px] border border-white/[0.08] bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-400;
 	}
 }
 

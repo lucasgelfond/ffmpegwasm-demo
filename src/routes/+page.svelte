@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { Dialog } from 'bits-ui';
-	import { Copy, Check, Upload, Download, X, Trash2, ChevronDown, ChevronRight, Volume2, Crop, RotateCw, File as FileIcon } from '@lucide/svelte';
+	import { Copy, Check, Upload, Download, X, Trash, ChevronDown, ChevronRight, Volume2, Crop, RotateCw, File as FileIcon } from '@lucide/svelte';
 	import type { FFmpeg } from '@ffmpeg/ffmpeg';
 	import MonoSelect, { type SelectOption } from '$lib/MonoSelect.svelte';
 	import CropOverlay from '$lib/CropOverlay.svelte';
@@ -1043,11 +1043,14 @@
 				<span>ffmpeg.wasm</span>
 			</button>
 		</div>
-		<div class="flex items-center gap-2.5">
-			<span class="pill min-w-[10.5rem] justify-center tabular-nums">
-				{memLabel ? `v0.13 · ${memLabel}` : 'v0.13'}
+		<div class="flex items-center gap-2">
+			<span class="pill min-w-[10.5rem] justify-center gap-2 tabular-nums">
+				<span>v0.13</span>
+				{#if memLabel}
+					<span class="text-zinc-500">{memLabel}</span>
+				{/if}
 			</span>
-			<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
+			<div class="flex items-center rounded-[5px] border border-white/[0.08] bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
 					{@const avail = coreAvailable(kind)}
 					<div class="group relative">
@@ -1055,7 +1058,7 @@
 							type="button"
 							disabled={!avail.ok || loadingCore}
 							onclick={() => selectCore(kind)}
-							class="rounded-[2px] px-2.5 py-0.5 text-[10px] font-medium uppercase transition-colors {coreKind === kind
+							class="w-11 rounded-[3px] py-0.5 text-center text-[10px] font-medium tracking-[0.04em] uppercase transition-colors {coreKind === kind
 								? 'bg-zinc-100 text-zinc-950'
 								: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
 						>
@@ -1118,31 +1121,33 @@
 			{#if storage.files.length > 0}
 				<section class="panel px-4 py-3">
 					<div class="mb-2 flex items-center justify-between">
-						<span class="text-[11px] font-medium text-zinc-300">
-							Saved in OPFS <span class="text-zinc-500">({storage.files.length} · {formatBytes(totalSavedBytes)})</span>
+						<span class="flex items-baseline gap-2.5 text-[11px] font-medium text-zinc-200">
+							<span>Saved in OPFS</span>
+							<span class="font-normal tabular-nums text-zinc-500">{storage.files.length}</span>
+							<span class="font-normal tabular-nums text-zinc-500">{formatBytes(totalSavedBytes)}</span>
 						</span>
-						<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-200" onclick={evictAllOpfs}>
+						<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={evictAllOpfs}>
 							evict all
 						</button>
 					</div>
-					<div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+					<div class="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
 						{#each storage.files as item (item.name)}
-							<div class="flex items-center justify-between gap-2 rounded border border-zinc-800/80 bg-zinc-900/40 px-2.5 py-1.5">
+							<div class="flex items-center justify-between gap-2 rounded-[5px] px-2.5 py-2 transition-colors hover:bg-zinc-900/70">
 								<button
 									type="button"
 									class="min-w-0 flex-1 text-left"
 									onclick={() => loadOpfsFile(item.name)}
 								>
-									<div class="truncate text-[11px] text-zinc-200 hover:text-white">{item.name}</div>
-									<div class="text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
+									<div class="truncate text-[11px] text-zinc-200">{item.name}</div>
+									<div class="mt-0.5 text-[10px] tabular-nums text-zinc-500">{formatBytes(item.size)}</div>
 								</button>
 								<button
 									type="button"
 									aria-label={`Delete ${item.name}`}
-									class="shrink-0 p-1 text-zinc-500 hover:text-zinc-100"
+									class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 									onclick={() => removeOpfsFile(item.name)}
 								>
-									<Trash2 class="h-3 w-3" />
+									<Trash class="h-3.5 w-3.5" />
 								</button>
 							</div>
 						{/each}
@@ -1174,15 +1179,21 @@
 							class="min-w-0 text-left"
 						>
 							<div class="truncate text-[12px] font-medium text-zinc-100 hover:text-white">{viewerName}</div>
-							<div class="mt-0.5 text-[10px] text-zinc-400">
+							<div class="mt-0.5 flex flex-wrap gap-x-2.5 text-[10px] tabular-nums text-zinc-400">
 								{#if file}
-									{[
-										formatBytes(file.size),
-										inputKind !== 'image' && media?.duration ? formatTime(media.duration) : '',
-										media?.width && media?.height ? `${media.width}×${media.height}` : '',
-										inputKind !== 'image' && media?.fps ? `${media.fps} fps` : '',
-										probing ? 'probing…' : ''
-									].filter(Boolean).join(' · ')}
+									<span>{formatBytes(file.size)}</span>
+									{#if inputKind !== 'image' && media?.duration}
+										<span>{formatTime(media.duration)}</span>
+									{/if}
+									{#if media?.width && media?.height}
+										<span>{media.width}×{media.height}</span>
+									{/if}
+									{#if inputKind !== 'image' && media?.fps}
+										<span>{media.fps} fps</span>
+									{/if}
+									{#if probing}
+										<span class="text-zinc-500">probing…</span>
+									{/if}
 								{/if}
 							</div>
 						</button>
@@ -1190,40 +1201,40 @@
 							{#if canTransform}
 								<button
 									type="button"
-									class={cropMode || hasCrop ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
+									class={cropMode || hasCrop ? 'btn h-7 border-white/[0.28] text-zinc-50' : 'btn-ghost h-7'}
 									onclick={toggleCrop}
 								>
-									<Crop class="h-3 w-3" />
+									<Crop class="h-3 w-3 {cropMode || hasCrop ? 'text-zinc-200' : 'text-zinc-500'}" />
 									<span>Crop</span>
 								</button>
 								<button
 									type="button"
-									class={rotateMode || opts.rotate !== 0 ? 'btn border-zinc-400 text-zinc-50' : 'btn-ghost'}
+									class={rotateMode || opts.rotate !== 0 ? 'btn h-7 border-white/[0.28] text-zinc-50' : 'btn-ghost h-7'}
 									onclick={toggleRotate}
 								>
-									<RotateCw class="h-3 w-3" />
-									<span>Rotate{opts.rotate ? ` ${opts.rotate}°` : ''}</span>
+									<RotateCw class="h-3 w-3 {rotateMode || opts.rotate !== 0 ? 'text-zinc-200' : 'text-zinc-500'}" />
+									<span class="tabular-nums">Rotate{opts.rotate ? ` ${opts.rotate}°` : ''}</span>
 								</button>
 							{/if}
 						</div>
 					</div>
 
-					<!-- Actual media viewer with optional Crop / Rotate frame overlay -->
+					<!-- Actual media viewer: steady fixed height so Crop / Rotate never shrink it -->
 					{#if viewerUrl}
-						<div class="flex {viewerKind === 'audio' ? '' : cropMode || rotateMode ? 'min-h-[120px]' : 'min-h-[150px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
+						<div class="flex {viewerKind === 'audio' ? '' : 'h-[min(32vh,228px)] min-[1120px]:h-[212px]'} items-center justify-center overflow-hidden rounded-[5px] bg-black">
 							{#key viewerUrl}
 								{#if previewError}
-									<div class="flex h-36 w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
-										<div>Browser can't decode preview for this format/codec.</div>
-										<div class="text-[10px] text-zinc-500">Export to mp4 or webm to watch it here.</div>
+									<div class="flex h-full w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
+										<div>Browser can’t decode preview for this format/codec</div>
+										<div class="text-[10px] text-zinc-500">Export to mp4 or webm to watch it here</div>
 									</div>
 								{:else if viewerKind === 'image'}
-									<div class="relative inline-block max-w-full leading-none">
+									<div class="relative flex h-full max-w-full items-center justify-center leading-none">
 										<img
 											src={viewerUrl}
 											alt={viewerName}
 											style="transform: rotate({Math.max(-180, Math.min(180, Number.isFinite(opts.rotate) ? opts.rotate : 0))}deg);"
-											class="block max-w-full object-contain {cropMode && rotateMode ? 'max-h-[min(22vh,165px)]' : cropMode || rotateMode ? 'max-h-[min(27vh,205px)]' : 'max-h-[min(34vh,260px)]'}"
+											class="block max-h-full max-w-full object-contain"
 											onerror={() => (previewError = true)}
 										/>
 										{#if cropMode && opts.crop}
@@ -1248,7 +1259,7 @@
 										></audio>
 									</div>
 								{:else}
-									<div class="relative inline-block max-w-full leading-none">
+									<div class="relative flex h-full max-w-full items-center justify-center leading-none">
 										<!-- svelte-ignore a11y_media_has_caption -->
 										<video
 											bind:this={mediaEl}
@@ -1256,7 +1267,7 @@
 											controls={!(cropMode || rotateMode)}
 											playsinline
 											preload="metadata"
-											class="block max-w-full bg-black object-contain {cropMode && rotateMode ? 'max-h-[min(22vh,165px)]' : cropMode || rotateMode ? 'max-h-[min(27vh,205px)]' : 'max-h-[min(34vh,260px)]'} {(cropMode || rotateMode) && frozenFrameUrl ? 'invisible' : ''}"
+											class="block max-h-full max-w-full bg-black object-contain {(cropMode || rotateMode) && frozenFrameUrl ? 'invisible' : ''}"
 											ontimeupdate={onMediaTimeUpdate}
 											onloadeddata={() => {
 												if (cropMode || rotateMode) refreshFrozenFrame();
@@ -1284,37 +1295,37 @@
 						</div>
 					{/if}
 
-					<!-- Inline Crop preset bar -->
+					<!-- Inline Crop preset bar (hairline separation, no nested card border) -->
 					{#if cropMode && canTransform}
-						<div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1">
+						<div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-2">
 							<div class="flex flex-wrap items-center gap-1">
 								{#each aspectPresets as preset}
 									<button
 										type="button"
 										onclick={() => applyCropAspect(preset.id)}
-										class="rounded-[2px] px-2 py-0.5 text-[10px] font-medium transition-colors {cropAspect === preset.id
+										class="rounded-[4px] px-2 py-0.5 text-[10px] font-medium transition-colors {cropAspect === preset.id
 											? 'bg-zinc-100 text-zinc-950'
-											: 'text-zinc-400 hover:text-zinc-100'}"
+											: 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'}"
 									>
 										{preset.label}
 									</button>
 								{/each}
 							</div>
-							<div class="flex items-center gap-2">
+							<div class="flex items-center gap-2.5">
 								{#if cropPixelSummary}
 									<span class="text-[10px] tabular-nums text-zinc-400">{cropPixelSummary}</span>
 								{/if}
-								<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-100" onclick={resetCrop}>
+								<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-100" onclick={resetCrop}>
 									reset
 								</button>
 							</div>
 						</div>
 					{/if}
 
-					<!-- Inline Rotate angle bar (supports partial angles like 10°) -->
+					<!-- Inline Rotate angle bar (hairline separation, no nested card border) -->
 					{#if rotateMode && canTransform}
-						<div class="mt-1.5 flex items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1">
-							<button type="button" class="btn-ghost px-1.5 py-0.5 text-[10px]" onclick={() => setRotate(opts.rotate - 90)}>−90°</button>
+						<div class="mt-2 flex items-center gap-2 border-t border-white/[0.07] pt-2">
+							<button type="button" class="btn-ghost h-6 px-2 py-0 text-[10px]" onclick={() => setRotate(opts.rotate - 90)}>−90°</button>
 							<input
 								type="range"
 								min="-180"
@@ -1325,10 +1336,10 @@
 								oninput={(e) => setRotate(Number((e.currentTarget as HTMLInputElement).value))}
 								class="w-full"
 							/>
-							<button type="button" class="btn-ghost px-1.5 py-0.5 text-[10px]" onclick={() => setRotate(opts.rotate + 90)}>+90°</button>
+							<button type="button" class="btn-ghost h-6 px-2 py-0 text-[10px]" onclick={() => setRotate(opts.rotate + 90)}>+90°</button>
 							<span class="w-10 text-right text-[10px] tabular-nums text-zinc-200">{opts.rotate}°</span>
 							{#if opts.rotate !== 0}
-								<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-100" onclick={() => setRotate(0)}>reset</button>
+								<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-100" onclick={() => setRotate(0)}>reset</button>
 							{/if}
 						</div>
 					{/if}
@@ -1336,7 +1347,7 @@
 					<!-- Monochrome Trim Bar (reserved immediately for timed media so ffprobe causes zero layout shift) -->
 					{#if viewerKind !== 'image'}
 						{@const trimReady = duration > 0}
-						<div class="mt-1.5 transition-opacity duration-150 {trimReady ? 'opacity-100' : 'pointer-events-none opacity-45'}">
+						<div class="mt-2 border-t border-white/[0.06] pt-1.5 transition-opacity duration-150 {trimReady ? 'opacity-100' : 'pointer-events-none opacity-45'}">
 							{#if isVideoToImage}
 								<div class="flex h-[50px] items-center justify-between text-[10px] text-zinc-400">
 									<span>Extracting frame at <span class="tabular-nums text-zinc-100">{formatTime(currentTime)}</span></span>
@@ -1467,13 +1478,13 @@
 										Quality
 									</label>
 									{#if outIsVideo}
-										<div class="flex items-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Quality mode">
+										<div class="flex items-center rounded-[5px] border border-white/[0.08] bg-zinc-900 p-0.5" role="group" aria-label="Quality mode">
 											<div class="group relative flex">
 												<button
 													type="button"
 													title="CRF is a measure of quality degradation, versus just pinning to an expected size"
 													onclick={() => (opts.qualityMode = 'crf')}
-													class="rounded-[2px] px-1.5 py-0.5 text-[9px] leading-none font-medium uppercase transition-colors {opts.qualityMode === 'crf'
+													class="w-9 rounded-[3px] py-0.5 text-center text-[9px] leading-none font-medium tracking-[0.04em] uppercase transition-colors {opts.qualityMode === 'crf'
 														? 'bg-zinc-100 text-zinc-950'
 														: 'text-zinc-500 hover:text-zinc-200'}"
 												>
@@ -1481,7 +1492,7 @@
 												</button>
 												<div
 													role="tooltip"
-													class="pointer-events-none invisible absolute right-0 bottom-full z-30 mb-1.5 w-60 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+													class="pointer-events-none invisible absolute right-0 bottom-full z-30 mb-1.5 w-60 rounded-lg border border-white/[0.14] bg-[#141418] px-2.5 py-1.5 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
 												>
 													CRF is a measure of quality degradation, versus just pinning to an expected size
 												</div>
@@ -1489,7 +1500,7 @@
 											<button
 												type="button"
 												onclick={() => (opts.qualityMode = 'size')}
-												class="rounded-[2px] px-1.5 py-0.5 text-[9px] leading-none font-medium uppercase transition-colors {opts.qualityMode === 'size'
+												class="w-9 rounded-[3px] py-0.5 text-center text-[9px] leading-none font-medium tracking-[0.04em] uppercase transition-colors {opts.qualityMode === 'size'
 													? 'bg-zinc-100 text-zinc-950'
 													: 'text-zinc-500 hover:text-zinc-200'}"
 											>
@@ -1498,7 +1509,7 @@
 										</div>
 									{/if}
 								</div>
-								<div class="flex h-8 items-center">
+								<div class="flex h-[30px] items-center">
 									{#if outIsLossyImage}
 										<div class="flex w-full items-center gap-2.5">
 											<input id="img-q" type="range" min="1" max="100" step="1" bind:value={opts.imageQuality} class="w-full" />
@@ -1527,7 +1538,7 @@
 												type="number"
 												min="0.5"
 												step="0.5"
-												class="field h-8 pr-9"
+												class="field h-[30px] pr-9"
 												bind:value={opts.targetMb}
 											/>
 											<span class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[10px] text-zinc-500">MB</span>
@@ -1541,7 +1552,7 @@
 							<div>
 								<label class="field-label mb-1 flex h-5 items-center" for="res">Resolution</label>
 								{#if resMode === 'custom'}
-									<div class="flex h-8 items-center gap-1.5">
+									<div class="flex h-[30px] items-center gap-1.5">
 										<input
 											id="res"
 											type="number"
@@ -1551,7 +1562,7 @@
 											aria-label="Custom width"
 											bind:value={customW}
 											oninput={updateCustomRes}
-											class="field h-8 min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
+											class="field h-[30px] min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
 										/>
 										<span class="shrink-0 text-[11px] text-zinc-500">×</span>
 										<input
@@ -1562,9 +1573,9 @@
 											aria-label="Custom height"
 											bind:value={customH}
 											oninput={updateCustomRes}
-											class="field h-8 min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
+											class="field h-[30px] min-w-0 flex-1 py-0 px-2 text-center tabular-nums"
 										/>
-										<button type="button" aria-label="Use preset resolution" class="btn-ghost h-8 w-8 shrink-0 p-0" onclick={exitCustomRes}>
+										<button type="button" aria-label="Use preset resolution" class="btn-ghost h-[30px] w-[30px] shrink-0 p-0" onclick={exitCustomRes}>
 											<X class="h-3 w-3" />
 										</button>
 									</div>
@@ -1578,7 +1589,7 @@
 							<div>
 								<label class="field-label mb-1 flex h-5 items-center" for="fps">FPS</label>
 								{#if fpsMode === 'custom'}
-									<div class="flex h-8 items-center gap-1.5">
+									<div class="flex h-[30px] items-center gap-1.5">
 										<input
 											id="fps"
 											type="number"
@@ -1589,9 +1600,9 @@
 											aria-label="Custom FPS"
 											bind:value={customFps}
 											oninput={updateCustomFps}
-											class="field h-8 min-w-0 flex-1 py-0 tabular-nums"
+											class="field h-[30px] min-w-0 flex-1 py-0 tabular-nums"
 										/>
-										<button type="button" aria-label="Use preset FPS" class="btn-ghost h-8 w-8 shrink-0 p-0" onclick={exitCustomFps}>
+										<button type="button" aria-label="Use preset FPS" class="btn-ghost h-[30px] w-[30px] shrink-0 p-0" onclick={exitCustomFps}>
 											<X class="h-3 w-3" />
 										</button>
 									</div>
@@ -1611,7 +1622,7 @@
 						{#if outIsGif}
 							<div>
 								<label class="field-label mb-1 flex h-5 items-center" for="gif-fps">GIF FPS</label>
-								<input id="gif-fps" type="number" min="4" max="30" step="1" class="field h-8 tabular-nums" bind:value={opts.gifFps} />
+								<input id="gif-fps" type="number" min="4" max="30" step="1" class="field h-[30px] tabular-nums" bind:value={opts.gifFps} />
 							</div>
 							<div class="flex items-end pb-1">
 								<label class="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
@@ -1637,24 +1648,24 @@
 								<span class="text-[10px] tabular-nums text-zinc-500">est. ~{formatBytes(estimatedBytes)}</span>
 							{/if}
 						</div>
-						<div class="flex items-center rounded border border-zinc-800 bg-zinc-900/90 focus-within:border-zinc-400">
+						<div class="flex h-[30px] items-center rounded-[5px] border border-white/[0.09] bg-zinc-900/90 focus-within:border-zinc-400">
 							<input
 								id="out-stem"
 								type="text"
 								value={customOutStem ?? defaultOutStem}
 								oninput={(e) => (customOutStem = (e.currentTarget as HTMLInputElement).value)}
 								placeholder={defaultOutStem}
-								class="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] text-zinc-100 outline-none"
+								class="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[12px] text-zinc-100 outline-none"
 							/>
 							<span class="shrink-0 pr-2.5 text-[12px] text-zinc-500">.{opts.format}</span>
 						</div>
 					</div>
 
-					<!-- Action row -->
-					<div class="flex items-center gap-2">
+					<!-- Action row: matched heights + breathing room from Output above -->
+					<div class="flex items-center gap-2 pt-2.5">
 						<button
 							type="button"
-							class="btn-primary flex-1 whitespace-nowrap"
+							class="btn-primary h-[30px] flex-1 whitespace-nowrap py-0"
 							disabled={!file || !!activeJob || loadingCore}
 							onclick={() => convert()}
 						>
@@ -1669,16 +1680,16 @@
 						<div class="group relative">
 							<div
 								role="tooltip"
-								class="pointer-events-none invisible absolute right-0 bottom-full z-20 mb-2 w-[26rem] max-w-[85vw] rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-[10px] leading-relaxed break-words text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+								class="pointer-events-none invisible absolute right-0 bottom-full z-20 mb-2 w-[26rem] max-w-[85vw] rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-2 text-[10px] leading-relaxed break-words text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
 							>
 								{generatedCmd}
 							</div>
-							<button type="button" class="btn py-2" onclick={copyCmd}>
+							<button type="button" class="btn h-[30px] px-3.5 py-0 text-[12px] font-medium" onclick={copyCmd}>
 								{#if copied}
-									<Check class="h-3.5 w-3.5" />
+									<Check class="h-3.5 w-3.5 text-zinc-200" />
 									<span>Copied</span>
 								{:else}
-									<Copy class="h-3.5 w-3.5" />
+									<Copy class="h-3.5 w-3.5 text-zinc-400" />
 									<span>Copy cmd</span>
 								{/if}
 							</button>
@@ -1686,12 +1697,12 @@
 					</div>
 				</section>
 
-				<!-- Compact collapsible logs underneath conversion controls -->
-				<section class="panel flex min-h-0 flex-col">
+				<!-- Compact collapsible logs underneath conversion controls (absorbs remaining vertical slack when open) -->
+				<section class="panel flex flex-col {logsOpen ? 'min-h-0 flex-1' : 'shrink-0'}">
 					<button
 						type="button"
 						onclick={() => (logsOpen = !logsOpen)}
-						class="flex items-center justify-between gap-2 rounded px-4 py-1.5 text-left text-[10px] text-zinc-500 outline-none hover:text-zinc-200 focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
+						class="flex items-center justify-between gap-2 rounded-lg px-3.5 py-1.5 text-left text-[10px] text-zinc-500 outline-none transition-colors hover:text-zinc-200 focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
 					>
 						<span class="flex min-w-0 flex-1 items-center gap-1.5">
 							{#if logsOpen}
@@ -1705,17 +1716,17 @@
 							{/if}
 						</span>
 						{#if logs.length > 0}
-							<span class="shrink-0 text-zinc-600">{logs.length}</span>
+							<span class="shrink-0 tabular-nums text-zinc-600">{logs.length}</span>
 						{/if}
 					</button>
 					{#if logsOpen}
-						<div class="border-t border-zinc-800">
-							<div class="flex justify-end px-4 pt-1.5">
-								<button type="button" class="text-[10px] text-zinc-500 hover:text-zinc-200" onclick={() => (logs = [])}>
+						<div class="flex min-h-0 flex-1 flex-col border-t border-white/[0.07]">
+							<div class="flex justify-end px-3.5 pt-1.5">
+								<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={() => (logs = [])}>
 									clear
 								</button>
 							</div>
-							<div bind:this={logEl} class="max-h-36 overflow-y-auto px-4 pt-1 pb-2.5 text-[10px] leading-relaxed text-zinc-400">
+							<div bind:this={logEl} class="min-h-12 flex-1 overflow-y-auto px-3.5 pt-1 pb-2.5 text-[10px] leading-relaxed text-zinc-400">
 								{#if logs.length === 0}
 									<span class="text-zinc-600">waiting for command…</span>
 								{:else}
@@ -1734,11 +1745,11 @@
 				<div class="flex max-h-[520px] flex-col gap-4 min-[1120px]:absolute min-[1120px]:inset-0 min-[1120px]:max-h-none">
 					{#if visibleJobs.length > 0}
 					<section class="panel flex shrink-0 flex-col">
-						<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
-							<span class="text-[12px] font-medium text-zinc-100">Active jobs</span>
-							<span class="text-[11px] text-zinc-500">({visibleJobs.length})</span>
+						<div class="flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2">
+							<span class="text-[11px] font-medium text-zinc-100">Active jobs</span>
+							<span class="text-[10px] tabular-nums text-zinc-500">{visibleJobs.length}</span>
 						</div>
-						<div class="divide-y divide-zinc-800/80">
+						<div class="divide-y divide-white/[0.06]">
 							{#each visibleJobs as job (job.id)}
 								<div class="px-3 py-2.5">
 									<div class="flex items-center gap-2.5">
@@ -1779,36 +1790,36 @@
 
 				<!-- OPFS Storage (fills right column height to match left workspace) -->
 				<section class="panel flex min-h-0 flex-1 flex-col">
-					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-3.5 py-2.5">
+					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] px-3.5 py-2.5">
 						<div class="group relative min-w-0">
-							<span class="cursor-help text-[11px] font-medium text-zinc-100">
-								In-Browser Storage
-								<span class="font-normal text-zinc-500"> · {formatBytes(totalSavedBytes)}</span>
+							<span class="flex cursor-help items-baseline gap-2 text-[11px] font-medium text-zinc-100">
+								<span>In-Browser Storage</span>
+								<span class="font-normal tabular-nums text-zinc-500">{formatBytes(totalSavedBytes)}</span>
 							</span>
-							<div class="text-[9px] text-zinc-500">nothing is uploaded</div>
+							<div class="mt-0.5 text-[10px] text-zinc-500">nothing is uploaded</div>
 							<div
 								role="tooltip"
-								class="pointer-events-none invisible absolute top-full left-0 z-30 mt-2 w-72 rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
+								class="pointer-events-none invisible absolute top-full left-0 z-30 mt-2 w-72 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-2 text-[10px] leading-relaxed text-zinc-200 opacity-0 shadow-lg transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
 							>
 								This prototype uses OPFS (Origin Private File System) and stores files locally on your computer without uploading them. Click “evict all” or the trash icons to free space. Files survive refreshes, but stay in this browser and device.
 							</div>
 						</div>
 						{#if storage.files.length > 0}
-							<button type="button" class="shrink-0 text-[10px] text-zinc-500 hover:text-zinc-200" onclick={evictAllOpfs}>
+							<button type="button" class="shrink-0 text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={evictAllOpfs}>
 								evict all
 							</button>
 						{/if}
 					</div>
-					<div class="min-h-0 flex-1 divide-y divide-zinc-800/80 overflow-y-auto">
+					<div class="min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto">
 						{#if !storage.supported}
-							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">OPFS unavailable in this browser.</div>
+							<div class="px-4 py-6 text-center text-[11px] text-zinc-500">OPFS unavailable in this browser</div>
 						{:else if storage.files.length === 0}
-							<div class="px-4 py-5 text-center text-[11px] text-zinc-500">Saved media appears here.</div>
+							<div class="px-4 py-6 text-center text-[11px] text-zinc-500">Saved media appears here</div>
 						{:else}
 							{#each storage.files as item (item.name)}
 								{@const kind = mediaKindFromName(item.name)}
 								{@const thumb = opfsThumbUrls[item.name]}
-								<div class="flex items-center gap-3 px-3 py-2.5 transition-colors {lastFinishedName === item.name
+								<div class="flex items-center gap-3 px-3.5 py-2.5 transition-colors {lastFinishedName === item.name
 									? 'bg-zinc-900/90 ring-1 ring-inset ring-zinc-100'
 									: file?.name === item.name
 										? 'bg-zinc-900'
@@ -1820,7 +1831,7 @@
 											if (lastFinishedName === item.name) lastFinishedName = null;
 											openStorageModal(item.name, item.size);
 										}}
-										class="flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black"
+										class="flex h-[56px] w-[56px] shrink-0 items-center justify-center overflow-hidden rounded-[5px] bg-black"
 									>
 										{#if kind === 'audio'}
 											<Volume2 class="h-5 w-5 text-zinc-500" />
@@ -1849,10 +1860,10 @@
 									<button
 										type="button"
 										aria-label={`Delete ${item.name}`}
-										class="shrink-0 p-1.5 text-zinc-500 hover:text-zinc-100"
+										class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
 										onclick={() => removeOpfsFile(item.name)}
 									>
-										<Trash2 class="h-3.5 w-3.5" />
+										<Trash class="h-3.5 w-3.5" />
 									</button>
 								</div>
 							{/each}
@@ -1884,7 +1895,7 @@
 			<div class="flex shrink-0 items-center gap-1.5">
 				<button
 					type="button"
-					class="btn-ghost"
+					class="btn-ghost h-7 px-2.5 py-0 text-[11px] font-medium"
 					onclick={() => {
 						if (toast?.item) openModal(toast.item);
 						toast = null;
@@ -1892,7 +1903,7 @@
 				>
 					View
 				</button>
-				<a class="btn-primary px-2.5 py-1 text-[11px]" href={toast.item.url} download={toast.item.name}>
+				<a class="btn-primary h-7 px-2.5 py-0 text-[11px] font-medium" href={toast.item.url} download={toast.item.name}>
 					<Download class="h-3 w-3" />
 					<span>Save</span>
 				</a>
@@ -1901,7 +1912,7 @@
 		<button
 			type="button"
 			aria-label="Dismiss notification"
-			class="shrink-0 p-0.5 text-zinc-500 hover:text-zinc-100"
+			class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
 			onclick={() => (toast = null)}
 		>
 			<X class="h-3 w-3" />
@@ -1914,7 +1925,7 @@
 	<Dialog.Portal>
 		<Dialog.Overlay class="modal-overlay fixed inset-0 z-40 bg-black/80 backdrop-blur-[2px]" />
 		<Dialog.Content
-			class="modal-content fixed top-1/2 left-1/2 z-50 w-[min(92vw,760px)] -translate-x-1/2 -translate-y-1/2 rounded border border-zinc-700 bg-zinc-950 p-4 shadow-2xl outline-none"
+			class="modal-content fixed top-1/2 left-1/2 z-50 w-[min(92vw,760px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-white/[0.14] bg-[#141418] p-4 shadow-2xl outline-none"
 		>
 			{#if modalItem && modalItem.url}
 				<div class="mb-3 flex items-start justify-between gap-3">
@@ -1931,7 +1942,7 @@
 					</Dialog.Close>
 				</div>
 
-				<div class="overflow-hidden rounded border border-zinc-800 bg-black">
+				<div class="overflow-hidden rounded-[5px] bg-black">
 					{#key modalItem.url}
 						{#if modalKind === 'image'}
 							<img src={modalItem.url} alt={modalItem.name} class="mx-auto block max-h-[55vh] max-w-full object-contain" />
@@ -1942,7 +1953,7 @@
 						{:else if modalKind === 'other'}
 							<div class="flex h-40 flex-col items-center justify-center gap-2 text-[11px] text-zinc-500">
 								<FileIcon class="h-6 w-6" />
-								<span>No preview available for this file type.</span>
+								<span>No preview available for this file type</span>
 							</div>
 						{:else}
 							<!-- svelte-ignore a11y_media_has_caption -->
@@ -1952,15 +1963,15 @@
 				</div>
 
 				<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-					<button type="button" class="btn-ghost py-2 text-zinc-400 hover:text-zinc-100" onclick={deleteModalItem}>
-						<Trash2 class="h-3.5 w-3.5" />
+					<button type="button" class="btn-ghost h-[30px] px-3 py-0 text-[12px] font-medium text-zinc-400 hover:text-zinc-100" onclick={deleteModalItem}>
+						<Trash class="h-3.5 w-3.5 text-zinc-500" />
 						<span>Delete</span>
 					</button>
 					<div class="flex items-center gap-2">
-						<button type="button" class="btn py-2" onclick={useModalAsSource}>
+						<button type="button" class="btn h-[30px] px-3.5 py-0 text-[12px] font-medium" onclick={useModalAsSource}>
 							Use as source
 						</button>
-						<a class="btn-primary py-2" href={modalItem.url} download={modalItem.name}>
+						<a class="btn-primary h-[30px] px-4 py-0 text-[12px] font-medium" href={modalItem.url} download={modalItem.name}>
 							<Download class="h-3.5 w-3.5" />
 							<span>Download</span>
 						</a>

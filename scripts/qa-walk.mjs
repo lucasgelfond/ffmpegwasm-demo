@@ -91,7 +91,11 @@ try {
 	await page.screenshot({ path: path.join(OUT, '03-video-desktop.png') });
 	pass('video-flow', `trimBar=${trimVisible} exportTop=${shiftBefore}->${shiftAfter}px (delta=${shiftAfter - shiftBefore}px)`);
 
-	// 3b. Worst-case 1280x720 fit: Crop + Rotate + Trim + GIF all open -> Export & Copy cmd unclipped
+	// 3b. Verify viewer height stays constant on Crop + Rotate, Export/Copy cmd match height & spacing, and fit 1280x720
+	const viewerHBefore = await page.evaluate(() => {
+		const v = document.querySelector('[aria-label="Media viewer"] video')?.parentElement?.parentElement;
+		return Math.round(v?.getBoundingClientRect().height || 0);
+	});
 	await page.getByRole('button', { name: /Rotate/ }).click();
 	await page.getByRole('button', { name: 'Crop', exact: true }).click();
 	await page.locator('#fmt').click();
@@ -99,10 +103,16 @@ try {
 	await page.locator('.mono-popover [role="option"]', { hasText: /^\s*gif\s*$/ }).click();
 	await page.waitForTimeout(200);
 	const fitCheck = await page.evaluate(() => {
+		const v = document.querySelector('[aria-label="Media viewer"] video')?.parentElement?.parentElement;
 		const exp = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Export')?.getBoundingClientRect();
 		const copy = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().includes('Copy cmd'))?.getBoundingClientRect();
+		const out = document.querySelector('#out-stem')?.parentElement?.getBoundingClientRect();
 		const logs = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('logs'))?.getBoundingClientRect();
 		return {
+			viewerH: Math.round(v?.getBoundingClientRect().height || 0),
+			exportH: Math.round(exp?.height || 0),
+			copyH: Math.round(copy?.height || 0),
+			gapAboveBtns: Math.round((exp?.top || 0) - (out?.bottom || 0)),
 			exportBottom: Math.round(exp?.bottom || 0),
 			copyBottom: Math.round(copy?.bottom || 0),
 			logsBottom: Math.round(logs?.bottom || 0),
@@ -110,9 +120,12 @@ try {
 		};
 	});
 	await page.screenshot({ path: path.join(OUT, '03b-video-all-controls.png') });
+	assert.equal(fitCheck.viewerH, viewerHBefore, `Viewer shrunk on Crop/Rotate: ${viewerHBefore} -> ${fitCheck.viewerH}`);
+	assert.equal(fitCheck.exportH, fitCheck.copyH, `Export (${fitCheck.exportH}px) and Copy cmd (${fitCheck.copyH}px) height mismatch`);
+	assert.ok(fitCheck.gapAboveBtns >= 12, `Too tight above Export/Copy cmd: ${fitCheck.gapAboveBtns}px`);
 	assert.ok(fitCheck.exportBottom <= fitCheck.viewportH, `Export clipped at 1280x720: bottom=${fitCheck.exportBottom} > ${fitCheck.viewportH}`);
 	assert.ok(fitCheck.copyBottom <= fitCheck.viewportH, `Copy cmd clipped at 1280x720: bottom=${fitCheck.copyBottom} > ${fitCheck.viewportH}`);
-	pass('all-controls-fit-720p', `exportBottom=${fitCheck.exportBottom} copyBottom=${fitCheck.copyBottom} logsBottom=${fitCheck.logsBottom} / ${fitCheck.viewportH}`);
+	pass('all-controls-fit-720p', `viewerH=${viewerHBefore}->${fitCheck.viewerH} btnH=${fitCheck.exportH}/${fitCheck.copyH} gap=${fitCheck.gapAboveBtns}px exportBottom=${fitCheck.exportBottom} logsBottom=${fitCheck.logsBottom}/${fitCheck.viewportH}`);
 	await page.getByRole('button', { name: /Rotate/ }).click();
 	await page.getByRole('button', { name: 'Crop', exact: true }).click();
 
