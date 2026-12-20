@@ -329,11 +329,6 @@
 	const trimRightPct = $derived(duration > 0 ? (opts.trimEnd / duration) * 100 : 100);
 	const playheadPct = $derived(duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0);
 	const totalFrames = $derived(probedFps ? Math.round(duration * probedFps) : null);
-	const trimRangeLabel = $derived(
-		activeTrimUnit === 'frame' && probedFps
-			? `${Math.max(0, Math.round((opts.trimEnd - opts.trimStart) * probedFps))} frames · ${probedFps} fps`
-			: formatTime(Math.max(0, (opts.trimEnd || duration) - opts.trimStart))
-	);
 
 	const lastLog = $derived(logs.at(-1)?.message ?? '');
 	const cores: CoreKind[] = ['st', 'jspi', 'mt'];
@@ -1025,9 +1020,9 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="mx-auto flex min-h-screen max-w-[1140px] flex-col px-4 py-3 min-[1120px]:h-screen min-[1120px]:overflow-hidden">
+<div class="mx-auto flex min-h-screen max-w-[1140px] flex-col px-4 py-2.5 min-[1120px]:h-screen min-[1120px]:overflow-hidden">
 	<!-- Header -->
-	<header class="panel mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2">
+	<header class="panel mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2">
 		<div class="flex items-center gap-2.5">
 			<button
 				type="button"
@@ -1159,10 +1154,10 @@
 		<!-- Active 2-column workspace (fits within single desktop viewport) -->
 		<main class="panel-enter flex flex-col gap-3 min-[1120px]:grid min-[1120px]:min-h-0 min-[1120px]:flex-1 min-[1120px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] min-[1120px]:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
-			<div class="flex flex-col gap-3 min-[1120px]:min-h-0 min-[1120px]:overflow-y-auto">
+			<div class="flex flex-col gap-2 min-[1120px]:min-h-0 min-[1120px]:overflow-y-auto">
 				<!-- Media Viewer / Dropzone Card -->
 				<section
-					class="panel viewer-enter shrink-0 p-3 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
+					class="panel viewer-enter shrink-0 p-2.5 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
 					aria-label="Media viewer"
 					ondragover={(e) => {
 						e.preventDefault();
@@ -1171,7 +1166,7 @@
 					ondragleave={() => (dragging = false)}
 					ondrop={onDrop}
 				>
-					<div class="mb-2 flex items-start justify-between gap-3">
+					<div class="mb-1.5 flex items-start justify-between gap-3">
 						<button
 							type="button"
 							onclick={() => fileInput?.click()}
@@ -1215,7 +1210,7 @@
 
 					<!-- Actual media viewer with optional Crop / Rotate frame overlay -->
 					{#if viewerUrl}
-						<div class="flex {viewerKind === 'audio' ? '' : 'min-h-[160px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
+						<div class="flex {viewerKind === 'audio' ? '' : cropMode || rotateMode ? 'min-h-[120px]' : 'min-h-[150px]'} items-center justify-center overflow-hidden rounded border border-zinc-800 bg-black">
 							{#key viewerUrl}
 								{#if previewError}
 									<div class="flex h-36 w-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-zinc-400">
@@ -1228,7 +1223,7 @@
 											src={viewerUrl}
 											alt={viewerName}
 											style="transform: rotate({Math.max(-180, Math.min(180, Number.isFinite(opts.rotate) ? opts.rotate : 0))}deg);"
-											class="block max-h-[min(32vh,250px)] max-w-full object-contain"
+											class="block max-w-full object-contain {cropMode && rotateMode ? 'max-h-[min(22vh,165px)]' : cropMode || rotateMode ? 'max-h-[min(27vh,205px)]' : 'max-h-[min(34vh,260px)]'}"
 											onerror={() => (previewError = true)}
 										/>
 										{#if cropMode && opts.crop}
@@ -1261,7 +1256,7 @@
 											controls={!(cropMode || rotateMode)}
 											playsinline
 											preload="metadata"
-											class="block max-h-[min(32vh,250px)] max-w-full bg-black object-contain {(cropMode || rotateMode) && frozenFrameUrl ? 'invisible' : ''}"
+											class="block max-w-full bg-black object-contain {cropMode && rotateMode ? 'max-h-[min(22vh,165px)]' : cropMode || rotateMode ? 'max-h-[min(27vh,205px)]' : 'max-h-[min(34vh,260px)]'} {(cropMode || rotateMode) && frozenFrameUrl ? 'invisible' : ''}"
 											ontimeupdate={onMediaTimeUpdate}
 											onloadeddata={() => {
 												if (cropMode || rotateMode) refreshFrozenFrame();
@@ -1291,7 +1286,7 @@
 
 					<!-- Inline Crop preset bar -->
 					{#if cropMode && canTransform}
-						<div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
+						<div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1">
 							<div class="flex flex-wrap items-center gap-1">
 								{#each aspectPresets as preset}
 									<button
@@ -1318,7 +1313,7 @@
 
 					<!-- Inline Rotate angle bar (supports partial angles like 10°) -->
 					{#if rotateMode && canTransform}
-						<div class="mt-2 flex items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
+						<div class="mt-1.5 flex items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1">
 							<button type="button" class="btn-ghost px-1.5 py-0.5 text-[10px]" onclick={() => setRotate(opts.rotate - 90)}>−90°</button>
 							<input
 								type="range"
@@ -1341,7 +1336,7 @@
 					<!-- Monochrome Trim Bar (reserved immediately for timed media so ffprobe causes zero layout shift) -->
 					{#if viewerKind !== 'image'}
 						{@const trimReady = duration > 0}
-						<div class="mt-2.5 transition-opacity duration-150 {trimReady ? 'opacity-100' : 'pointer-events-none opacity-45'}">
+						<div class="mt-1.5 transition-opacity duration-150 {trimReady ? 'opacity-100' : 'pointer-events-none opacity-45'}">
 							{#if isVideoToImage}
 								<div class="flex h-[50px] items-center justify-between text-[10px] text-zinc-400">
 									<span>Extracting frame at <span class="tabular-nums text-zinc-100">{formatTime(currentTime)}</span></span>
@@ -1430,13 +1425,10 @@
 											</button>
 										</div>
 									{:else}
-										<span class="justify-self-center text-[10px] tabular-nums text-zinc-500">{trimRangeLabel}</span>
+										<div></div>
 									{/if}
 
 									<label class="flex items-center gap-1.5 justify-self-end">
-										{#if viewerKind !== 'audio'}
-											<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
-										{/if}
 										<span class="text-zinc-500">out</span>
 										<input
 											type="text"
@@ -1458,16 +1450,16 @@
 				</section>
 
 				<!-- Unified adaptive controls panel -->
-				<section class="panel shrink-0 space-y-3 p-3.5">
-					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<section class="panel shrink-0 space-y-2 p-2.5">
+					<div class="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2">
 						<div>
-							<label class="field-label mb-2.5 flex h-6 items-center" for="fmt">Format</label>
+							<label class="field-label mb-1 flex h-5 items-center" for="fmt">Format</label>
 							<MonoSelect id="fmt" bind:value={opts.format} options={formatOptions} ariaLabel="Format" />
 						</div>
 
 						{#if showQuality}
 							<div>
-								<div class="mb-2.5 flex h-6 items-center justify-between">
+								<div class="mb-1 flex h-5 items-center justify-between">
 									<label
 										class="text-[11px] text-zinc-400"
 										for={outIsLossyImage ? 'img-q' : opts.qualityMode === 'crf' ? 'crf' : 'target-mb'}
@@ -1547,7 +1539,7 @@
 
 						{#if showResolution}
 							<div>
-								<label class="field-label mb-2.5 flex h-6 items-center" for="res">Resolution</label>
+								<label class="field-label mb-1 flex h-5 items-center" for="res">Resolution</label>
 								{#if resMode === 'custom'}
 									<div class="flex h-8 items-center gap-1.5">
 										<input
@@ -1584,7 +1576,7 @@
 
 						{#if showFps}
 							<div>
-								<label class="field-label mb-2.5 flex h-6 items-center" for="fps">FPS</label>
+								<label class="field-label mb-1 flex h-5 items-center" for="fps">FPS</label>
 								{#if fpsMode === 'custom'}
 									<div class="flex h-8 items-center gap-1.5">
 										<input
@@ -1611,14 +1603,14 @@
 
 						{#if showAudio}
 							<div>
-								<label class="field-label mb-2.5 flex h-6 items-center" for="audio">Audio</label>
+								<label class="field-label mb-1 flex h-5 items-center" for="audio">Audio</label>
 								<MonoSelect id="audio" bind:value={opts.audio} options={audioSelectOptions} ariaLabel="Audio" />
 							</div>
 						{/if}
 
 						{#if outIsGif}
 							<div>
-								<label class="field-label mb-2.5 flex h-6 items-center" for="gif-fps">GIF FPS</label>
+								<label class="field-label mb-1 flex h-5 items-center" for="gif-fps">GIF FPS</label>
 								<input id="gif-fps" type="number" min="4" max="30" step="1" class="field h-8 tabular-nums" bind:value={opts.gifFps} />
 							</div>
 							<div class="flex items-end pb-1">
@@ -1631,7 +1623,7 @@
 
 						{#if showCodec}
 							<div>
-								<label class="field-label mb-2.5 flex h-6 items-center" for="vcodec">Codec</label>
+								<label class="field-label mb-1 flex h-5 items-center" for="vcodec">Codec</label>
 								<MonoSelect id="vcodec" bind:value={opts.videoCodec} options={codecOptions} ariaLabel="Codec" />
 							</div>
 						{/if}
@@ -1639,7 +1631,7 @@
 
 					<!-- Editable output filename + estimated size -->
 					<div>
-						<div class="mb-2.5 flex h-6 items-center justify-between">
+						<div class="mb-1 flex h-5 items-center justify-between">
 							<label class="text-[11px] text-zinc-400" for="out-stem">Output</label>
 							{#if estimatedBytes !== null}
 								<span class="text-[10px] tabular-nums text-zinc-500">est. ~{formatBytes(estimatedBytes)}</span>

@@ -91,6 +91,31 @@ try {
 	await page.screenshot({ path: path.join(OUT, '03-video-desktop.png') });
 	pass('video-flow', `trimBar=${trimVisible} exportTop=${shiftBefore}->${shiftAfter}px (delta=${shiftAfter - shiftBefore}px)`);
 
+	// 3b. Worst-case 1280x720 fit: Crop + Rotate + Trim + GIF all open -> Export & Copy cmd unclipped
+	await page.getByRole('button', { name: /Rotate/ }).click();
+	await page.getByRole('button', { name: 'Crop', exact: true }).click();
+	await page.locator('#fmt').click();
+	await page.waitForSelector('.mono-popover');
+	await page.locator('.mono-popover [role="option"]', { hasText: /^\s*gif\s*$/ }).click();
+	await page.waitForTimeout(200);
+	const fitCheck = await page.evaluate(() => {
+		const exp = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Export')?.getBoundingClientRect();
+		const copy = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().includes('Copy cmd'))?.getBoundingClientRect();
+		const logs = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('logs'))?.getBoundingClientRect();
+		return {
+			exportBottom: Math.round(exp?.bottom || 0),
+			copyBottom: Math.round(copy?.bottom || 0),
+			logsBottom: Math.round(logs?.bottom || 0),
+			viewportH: window.innerHeight
+		};
+	});
+	await page.screenshot({ path: path.join(OUT, '03b-video-all-controls.png') });
+	assert.ok(fitCheck.exportBottom <= fitCheck.viewportH, `Export clipped at 1280x720: bottom=${fitCheck.exportBottom} > ${fitCheck.viewportH}`);
+	assert.ok(fitCheck.copyBottom <= fitCheck.viewportH, `Copy cmd clipped at 1280x720: bottom=${fitCheck.copyBottom} > ${fitCheck.viewportH}`);
+	pass('all-controls-fit-720p', `exportBottom=${fitCheck.exportBottom} copyBottom=${fitCheck.copyBottom} logsBottom=${fitCheck.logsBottom} / ${fitCheck.viewportH}`);
+	await page.getByRole('button', { name: /Rotate/ }).click();
+	await page.getByRole('button', { name: 'Crop', exact: true }).click();
+
 	// 4. Narrow stacked responsive check (no overlap below 1120px)
 	for (const [w, h] of [[860, 760], [1024, 768], [1119, 800]]) {
 		await page.setViewportSize({ width: w, height: h });
