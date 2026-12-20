@@ -2,6 +2,8 @@
 
 Minimal, monochrome, 100% local media converter powered by `ffmpeg.wasm` 0.13, live at **https://ffmpegwasm.lucasgelfond.online**.
 
+![ffmpeg.wasm in-browser demo](static/og-preview.gif)
+
 ## Features
 - **Single adaptive panel:** no tabs — controls adapt to uploaded media type (video, audio, image) and chosen output format, with **Codec** last, inline **CRF | MB** quality toggle (plus image quality `%`), **est. output size**, **editable output filename**, and hover-to-inspect **`Copy cmd`**.
 - **Scale presets + custom scalars:** Resolution and FPS lead with percentage scales (`original`, `75%`, `50%`, `25%` computed from `ffprobe`), common presets, and `Custom…` inline inputs.
@@ -23,7 +25,7 @@ The compiled `ffmpeg-core*.wasm` binaries are 27–33 MB (above Cloudflare Worke
 ```bash
 node scripts/repro-prelinger-gif.mjs
 ```
-Downloads the public-domain Prelinger Archives clip (`lstrike`), rotates 10°, crops square (`1:1`), converts to a 10 fps half-resolution GIF in-browser via Playwright, and opens the result modal.
+Downloads the public-domain Prelinger Archives Technicolor clip (*Make Mine Freedom*, 1948, `01:04–01:15`), trims `00:00:04.5 → 00:00:08.5`, rotates, crops square (`1:1`), converts to a 10 fps half-resolution GIF in-browser via Playwright, and opens the result modal.
 
 ## Formal Verification & Property Tests
 Verified with [`tla-ts`](https://github.com/aidenybai/tla-ts) (`0.0.22`, pure TypeScript TLC — no Java required):
