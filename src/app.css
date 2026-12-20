@@ -72,32 +72,32 @@ input[type='checkbox'] {
 	pointer-events: auto;
 	-webkit-appearance: none;
 	appearance: none;
-	width: 6px;
-	height: 16px;
+	width: 18px;
+	height: 24px;
 	border-radius: 1px;
-	background: #fafafa;
-	border: 1px solid #09090b;
+	background: linear-gradient(#fafafa, #fafafa) center / 6px 16px no-repeat;
+	border: 0;
 	cursor: ew-resize;
 }
 
 .trim-range:focus-visible::-webkit-slider-thumb {
 	outline: 1px solid #fafafa;
-	outline-offset: 2px;
+	outline-offset: -3px;
 }
 
 .trim-range::-moz-range-thumb {
 	pointer-events: auto;
-	width: 6px;
-	height: 16px;
+	width: 18px;
+	height: 24px;
 	border-radius: 1px;
-	background: #fafafa;
-	border: 1px solid #09090b;
+	background: linear-gradient(#fafafa, #fafafa) center / 6px 16px no-repeat;
+	border: 0;
 	cursor: ew-resize;
 }
 
 .trim-range:focus-visible::-moz-range-thumb {
 	outline: 1px solid #fafafa;
-	outline-offset: 2px;
+	outline-offset: -3px;
 }
 
 .mono-popover {
