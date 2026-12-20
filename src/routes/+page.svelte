@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { Dialog } from 'bits-ui';
-	import { Copy, Check, Upload, Download, X, Trash, ChevronDown, ChevronRight, Volume2, Crop, RotateCw, File as FileIcon } from '@lucide/svelte';
+	import { Copy, Check, Upload, Download, X, Trash, Volume2, Crop, RotateCw, File as FileIcon } from '@lucide/svelte';
 	import type { FFmpeg } from '@ffmpeg/ffmpeg';
 	import MonoSelect, { type SelectOption } from '$lib/MonoSelect.svelte';
 	import CropOverlay from '$lib/CropOverlay.svelte';
@@ -128,7 +128,6 @@
 	let customFps = $state('');
 	let copied = $state(false);
 	let trimUnit = $state<'time' | 'frame'>('time');
-	let logsOpen = $state(false);
 
 	let jobs = $state<Job[]>([]);
 	let nextJobId = 1;
@@ -330,7 +329,6 @@
 	const playheadPct = $derived(duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0);
 	const totalFrames = $derived(probedFps ? Math.round(duration * probedFps) : null);
 
-	const lastLog = $derived(logs.at(-1)?.message ?? '');
 	const cores: CoreKind[] = ['st', 'jspi', 'mt'];
 	const CORE_TOOLTIP: Record<CoreKind, string> = {
 		st: 'Asyncify single-threaded fallback — widest browser compatibility, slower.',
@@ -755,7 +753,6 @@
 			return inst;
 		} catch (e) {
 			coreError = e instanceof Error ? e.message : String(e);
-			logsOpen = true;
 			throw e;
 		} finally {
 			loadingCore = false;
@@ -999,7 +996,6 @@
 				error: cancelled ? undefined : msg,
 				elapsedSec: (performance.now() - t0) / 1000
 			});
-			if (!cancelled) logsOpen = true;
 			return null;
 		}
 	}
@@ -1044,21 +1040,21 @@
 			</button>
 		</div>
 		<div class="flex items-center gap-2">
-			<span class="pill min-w-[10.5rem] justify-center gap-2 tabular-nums">
+			<span class="pill h-[24px] min-w-[10.5rem] justify-center gap-2 py-0 tabular-nums">
 				<span>v0.13</span>
 				{#if memLabel}
 					<span class="text-zinc-500">{memLabel}</span>
 				{/if}
 			</span>
-			<div class="flex items-center rounded-[5px] border border-white/[0.08] bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
+			<div class="flex h-[24px] items-center rounded-[5px] border border-white/[0.08] bg-zinc-900 p-0.5" role="group" aria-label="Core selector">
 				{#each cores as kind}
 					{@const avail = coreAvailable(kind)}
-					<div class="group relative">
+					<div class="group relative h-full">
 						<button
 							type="button"
 							disabled={!avail.ok || loadingCore}
 							onclick={() => selectCore(kind)}
-							class="w-11 rounded-[3px] py-0.5 text-center text-[10px] font-medium tracking-[0.04em] uppercase transition-colors {coreKind === kind
+							class="flex h-full w-11 items-center justify-center rounded-[3px] text-[10px] font-medium tracking-[0.04em] uppercase transition-colors {coreKind === kind
 								? 'bg-zinc-100 text-zinc-950'
 								: 'text-zinc-400 hover:text-zinc-100'} disabled:cursor-not-allowed disabled:opacity-30"
 						>
@@ -1697,46 +1693,30 @@
 					</div>
 				</section>
 
-				<!-- Compact collapsible logs underneath conversion controls (absorbs remaining vertical slack when open) -->
-				<section class="panel flex flex-col {logsOpen ? 'min-h-0 flex-1' : 'shrink-0'}">
-					<button
-						type="button"
-						onclick={() => (logsOpen = !logsOpen)}
-						class="flex items-center justify-between gap-2 rounded-lg px-3.5 py-1.5 text-left text-[10px] text-zinc-500 outline-none transition-colors hover:text-zinc-200 focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
-					>
-						<span class="flex min-w-0 flex-1 items-center gap-1.5">
-							{#if logsOpen}
-								<ChevronDown class="h-3 w-3 shrink-0" />
-							{:else}
-								<ChevronRight class="h-3 w-3 shrink-0" />
-							{/if}
-							<span class="shrink-0">logs</span>
-							{#if !logsOpen && lastLog}
-								<span class="truncate text-zinc-600">{lastLog}</span>
+				<!-- Elastic logs panel: always fills remaining left-column height so the container bottom never jumps -->
+				<section class="panel flex flex-col overflow-hidden max-[1119px]:max-h-40 min-[1120px]:min-h-[26px] min-[1120px]:flex-1">
+					<div class="flex h-[26px] shrink-0 items-center justify-between gap-2 px-3.5 text-[10px] text-zinc-500">
+						<span class="flex min-w-0 flex-1 items-center gap-2">
+							<span class="shrink-0 text-zinc-400">logs</span>
+							{#if logs.length > 0}
+								<span class="shrink-0 tabular-nums text-zinc-600">{logs.length}</span>
 							{/if}
 						</span>
 						{#if logs.length > 0}
-							<span class="shrink-0 tabular-nums text-zinc-600">{logs.length}</span>
+							<button type="button" class="shrink-0 text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={() => (logs = [])}>
+								clear
+							</button>
 						{/if}
-					</button>
-					{#if logsOpen}
-						<div class="flex min-h-0 flex-1 flex-col border-t border-white/[0.07]">
-							<div class="flex justify-end px-3.5 pt-1.5">
-								<button type="button" class="text-[10px] text-zinc-500 transition-colors hover:text-zinc-200" onclick={() => (logs = [])}>
-									clear
-								</button>
-							</div>
-							<div bind:this={logEl} class="min-h-12 flex-1 overflow-y-auto px-3.5 pt-1 pb-2.5 text-[10px] leading-relaxed text-zinc-400">
-								{#if logs.length === 0}
-									<span class="text-zinc-600">waiting for command…</span>
-								{:else}
-									{#each logs as line, i (i)}
-										<div class="break-all {line.type === 'stdout' ? 'text-zinc-200' : 'text-zinc-400'}">{line.message}</div>
-									{/each}
-								{/if}
-							</div>
-						</div>
-					{/if}
+					</div>
+					<div bind:this={logEl} class="min-h-0 flex-1 overflow-y-auto border-t border-white/[0.06] px-3.5 py-2 text-[10px] leading-relaxed text-zinc-400">
+						{#if logs.length === 0}
+							<span class="text-zinc-600">waiting for command…</span>
+						{:else}
+							{#each logs as line, i (i)}
+								<div class="break-all {line.type === 'stdout' ? 'text-zinc-200' : 'text-zinc-400'}">{line.message}</div>
+							{/each}
+						{/if}
+					</div>
 				</section>
 			</div>
 

@@ -50,8 +50,14 @@ try {
 	await page.evaluate(() => window.__ffmpegwasm?.clearStorage?.());
 	const og = await page.locator('meta[property="og:image"]').getAttribute('content');
 	assert.ok(og?.includes('/og-preview.gif'), `expected og:image, got ${og}`);
+	const headerHeights = await page.evaluate(() => {
+		const pill = document.querySelector('header .pill')?.getBoundingClientRect();
+		const seg = document.querySelector('header [role="group"]')?.getBoundingClientRect();
+		return { pillH: Math.round(pill?.height || 0), segH: Math.round(seg?.height || 0) };
+	});
+	assert.equal(headerHeights.pillH, headerHeights.segH, `header pill (${headerHeights.pillH}) != core selector (${headerHeights.segH})`);
 	await page.screenshot({ path: path.join(OUT, '01-landing.png') });
-	pass('landing', `og:image=${og}`);
+	pass('landing', `og:image=${og} headerH=${headerHeights.pillH}/${headerHeights.segH}`);
 
 	// 2. Image flow (no trim bar, export twice to check collision naming)
 	await page.locator('input[type="file"]').setInputFiles(IMAGE);
@@ -107,7 +113,8 @@ try {
 		const exp = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Export')?.getBoundingClientRect();
 		const copy = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().includes('Copy cmd'))?.getBoundingClientRect();
 		const out = document.querySelector('#out-stem')?.parentElement?.getBoundingClientRect();
-		const logs = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('logs'))?.getBoundingClientRect();
+		const storage = [...document.querySelectorAll('section')].find((s) => s.innerText.includes('In-Browser Storage'))?.getBoundingClientRect();
+		const logs = [...document.querySelectorAll('section')].find((s) => s.innerText.startsWith('logs'))?.getBoundingClientRect();
 		return {
 			viewerH: Math.round(v?.getBoundingClientRect().height || 0),
 			exportH: Math.round(exp?.height || 0),
@@ -116,6 +123,7 @@ try {
 			exportBottom: Math.round(exp?.bottom || 0),
 			copyBottom: Math.round(copy?.bottom || 0),
 			logsBottom: Math.round(logs?.bottom || 0),
+			storageBottom: Math.round(storage?.bottom || 0),
 			viewportH: window.innerHeight
 		};
 	});
@@ -125,7 +133,8 @@ try {
 	assert.ok(fitCheck.gapAboveBtns >= 12, `Too tight above Export/Copy cmd: ${fitCheck.gapAboveBtns}px`);
 	assert.ok(fitCheck.exportBottom <= fitCheck.viewportH, `Export clipped at 1280x720: bottom=${fitCheck.exportBottom} > ${fitCheck.viewportH}`);
 	assert.ok(fitCheck.copyBottom <= fitCheck.viewportH, `Copy cmd clipped at 1280x720: bottom=${fitCheck.copyBottom} > ${fitCheck.viewportH}`);
-	pass('all-controls-fit-720p', `viewerH=${viewerHBefore}->${fitCheck.viewerH} btnH=${fitCheck.exportH}/${fitCheck.copyH} gap=${fitCheck.gapAboveBtns}px exportBottom=${fitCheck.exportBottom} logsBottom=${fitCheck.logsBottom}/${fitCheck.viewportH}`);
+	assert.ok(Math.abs(fitCheck.logsBottom - fitCheck.storageBottom) <= 1, `Column bottoms misaligned: logs=${fitCheck.logsBottom} storage=${fitCheck.storageBottom}`);
+	pass('all-controls-fit-720p', `viewerH=${viewerHBefore}->${fitCheck.viewerH} btnH=${fitCheck.exportH}/${fitCheck.copyH} gap=${fitCheck.gapAboveBtns}px exportBottom=${fitCheck.exportBottom} cols=${fitCheck.logsBottom}/${fitCheck.storageBottom}`);
 	await page.getByRole('button', { name: /Rotate/ }).click();
 	await page.getByRole('button', { name: 'Crop', exact: true }).click();
 
