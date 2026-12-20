@@ -1338,11 +1338,12 @@
 						</div>
 					{/if}
 
-					<!-- Monochrome Trim Bar (for input timed media only) -->
-					{#if viewerKind !== 'image' && duration > 0}
-						<div class="mt-2.5">
+					<!-- Monochrome Trim Bar (reserved immediately for timed media so ffprobe causes zero layout shift) -->
+					{#if viewerKind !== 'image'}
+						{@const trimReady = duration > 0}
+						<div class="mt-2.5 transition-opacity duration-150 {trimReady ? 'opacity-100' : 'pointer-events-none opacity-45'}">
 							{#if isVideoToImage}
-								<div class="flex items-center justify-between text-[10px] text-zinc-400">
+								<div class="flex h-[50px] items-center justify-between text-[10px] text-zinc-400">
 									<span>Extracting frame at <span class="tabular-nums text-zinc-100">{formatTime(currentTime)}</span></span>
 									<span class="text-zinc-500">scrub video to pick frame</span>
 								</div>
@@ -1362,8 +1363,9 @@
 									<input
 										type="range"
 										min="0"
-										max={duration}
+										max={trimReady ? duration : 1}
 										step={trimStep}
+										disabled={!trimReady}
 										bind:value={opts.trimStart}
 										oninput={() => {
 											if (opts.trimStart >= opts.trimEnd) opts.trimStart = Math.max(0, opts.trimEnd - trimStep);
@@ -1375,8 +1377,9 @@
 									<input
 										type="range"
 										min="0"
-										max={duration}
+										max={trimReady ? duration : 1}
 										step={trimStep}
+										disabled={!trimReady}
 										bind:value={opts.trimEnd}
 										oninput={() => {
 											if (opts.trimEnd <= opts.trimStart) opts.trimEnd = Math.min(duration, opts.trimStart + trimStep);
@@ -1392,6 +1395,7 @@
 										<input
 											type="text"
 											inputmode="decimal"
+											disabled={!trimReady}
 											value={formatTrimValue(opts.trimStart)}
 											aria-label="Trim start value"
 											onblur={(e) => commitTrimInput('start', e.currentTarget as HTMLInputElement)}
@@ -1402,10 +1406,11 @@
 										/>
 									</label>
 
-									{#if viewerKind !== 'audio' && probedFps}
+									{#if viewerKind !== 'audio'}
 										<div class="flex items-center justify-self-center rounded border border-zinc-800 bg-zinc-900 p-0.5" role="group" aria-label="Trim display unit">
 											<button
 												type="button"
+												disabled={!probedFps}
 												onclick={() => (trimUnit = 'time')}
 												class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'time'
 													? 'bg-zinc-100 text-zinc-950'
@@ -1415,6 +1420,7 @@
 											</button>
 											<button
 												type="button"
+												disabled={!probedFps}
 												onclick={() => (trimUnit = 'frame')}
 												class="w-12 rounded-[2px] py-0.5 text-center text-[10px] font-medium transition-colors {activeTrimUnit === 'frame'
 													? 'bg-zinc-100 text-zinc-950'
@@ -1428,13 +1434,14 @@
 									{/if}
 
 									<label class="flex items-center gap-1.5 justify-self-end">
-										{#if viewerKind !== 'audio' && probedFps}
+										{#if viewerKind !== 'audio'}
 											<span class="hidden text-[10px] tabular-nums text-zinc-500 sm:inline">{trimRangeLabel}</span>
 										{/if}
 										<span class="text-zinc-500">out</span>
 										<input
 											type="text"
 											inputmode="decimal"
+											disabled={!trimReady}
 											value={formatTrimValue(opts.trimEnd)}
 											aria-label="Trim end value"
 											onblur={(e) => commitTrimInput('end', e.currentTarget as HTMLInputElement)}

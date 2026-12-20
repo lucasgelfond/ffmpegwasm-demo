@@ -7,3 +7,4 @@ static/core
 
 scripts/fixtures/
 scripts/*.png
+qa-screenshots/
