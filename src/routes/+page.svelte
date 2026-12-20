@@ -1025,7 +1025,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="mx-auto flex h-screen max-w-[1140px] flex-col overflow-y-auto px-4 py-3 lg:overflow-hidden">
+<div class="mx-auto flex min-h-screen max-w-[1140px] flex-col px-4 py-3 min-[1120px]:h-screen min-[1120px]:overflow-hidden">
 	<!-- Header -->
 	<header class="panel mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2">
 		<div class="flex items-center gap-2.5">
@@ -1157,9 +1157,9 @@
 		</main>
 	{:else}
 		<!-- Active 2-column workspace (fits within single desktop viewport) -->
-		<main class="panel-enter grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-stretch">
+		<main class="panel-enter grid min-h-0 flex-1 grid-cols-1 gap-3 min-[1120px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] min-[1120px]:items-stretch">
 			<!-- Left column: Viewer + trim + controls -->
-			<div class="flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
+			<div class="flex min-h-0 flex-col gap-3 min-[1120px]:overflow-y-auto">
 				<!-- Media Viewer / Dropzone Card -->
 				<section
 					class="panel viewer-enter shrink-0 p-3 transition-colors {dragging ? 'border-zinc-200 bg-zinc-900' : ''}"
@@ -1730,9 +1730,9 @@
 				</section>
 			</div>
 
-			<!-- Right column: strictly bounded to left column height on desktop via absolute inset -->
-			<div class="relative min-h-[280px] lg:min-h-0">
-				<div class="flex max-h-[520px] flex-col gap-4 lg:absolute lg:inset-0 lg:max-h-none">
+			<!-- Right column: stacks below when narrower than 1120px, bounded to left column height on wide desktop -->
+			<div class="relative min-h-[280px] min-[1120px]:min-h-0">
+				<div class="flex max-h-[520px] flex-col gap-4 min-[1120px]:absolute min-[1120px]:inset-0 min-[1120px]:max-h-none">
 					{#if visibleJobs.length > 0}
 					<section class="panel flex shrink-0 flex-col">
 						<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
@@ -1831,7 +1831,7 @@
 											<img src={thumb} alt={item.name} class="h-full w-full object-cover" />
 										{:else if thumb && kind === 'video'}
 											<!-- svelte-ignore a11y_media_has_caption -->
-											<video src={thumb} muted playsinline preload="metadata" class="h-full w-full object-cover"></video>
+											<video src={`${thumb}#t=0.5`} muted playsinline preload="metadata" class="h-full w-full object-cover"></video>
 										{:else}
 											<span class="text-[9px] text-zinc-600">…</span>
 										{/if}

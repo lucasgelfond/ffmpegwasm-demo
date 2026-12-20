@@ -18,8 +18,8 @@ import { createRequire } from 'node:module';
 
 const APP_URL = process.env.APP_URL || 'http://localhost:5173';
 const FIXTURE_DIR = path.resolve('scripts/fixtures');
-const FIXTURE_PATH = path.join(FIXTURE_DIR, 'prelinger-lstrike.mp4');
-const FIXTURE_URL = process.env.PRELINGER_URL || 'https://archive.org/download/lstrike/Lstrike_512kb.mp4';
+const FIXTURE_PATH = process.env.PRELINGER_PATH || path.join(FIXTURE_DIR, 'prelinger-duck-and-cover.mp4');
+const FIXTURE_URL = process.env.PRELINGER_URL || 'https://archive.org/download/DuckandC1951/DuckandC1951.mp4';
 const SHOT_PATH = process.env.SHOT_PATH || path.resolve('scripts/repro-prelinger-gif.png');
 const PLAYWRIGHT_PATH = process.env.PLAYWRIGHT_PATH || '/Users/lucasgelfond/Projects/ffmpeg.wasm-v2/node_modules/playwright';
 const CHROME_PATH = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
